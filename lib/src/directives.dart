@@ -1,0 +1,92 @@
+part of '../yielder.dart';
+
+/// Callback passed to [YieldWidget.setup] to schedule a rebuild of the element,
+/// optionally mutating local state inside [fn] first.
+typedef YieldSetState = void Function([VoidCallback? fn]);
+
+/// Base type for all lifecycle, subscription, dependency-injection, and render
+/// directives yielded from `setup(...)` generators.
+sealed class YieldItem {
+  const YieldItem();
+}
+
+final class _DisposeItem extends YieldItem {
+  const _DisposeItem(this.callback);
+  final VoidCallback callback;
+}
+
+final class _WatchItem extends YieldItem {
+  const _WatchItem(this.listenable);
+  final Listenable listenable;
+}
+
+final class _ListenItem extends YieldItem {
+  const _ListenItem(this.listenable, this.listener);
+  final Listenable listenable;
+  final VoidCallback listener;
+}
+
+final class _UpdateItem extends YieldItem {
+  const _UpdateItem(this.callback);
+  final void Function(Object oldProps, Object newProps) callback;
+}
+
+final class _ProvideItem extends YieldItem {
+  const _ProvideItem(this.type, this.value);
+  final Type type;
+  final Object value;
+}
+
+final class _BuildItem extends YieldItem {
+  const _BuildItem(this.builder);
+  final Widget Function(BuildContext context, Object props) builder;
+}
+
+/// Registers [callback] to be invoked in reverse (LIFO) order when the owning
+/// element unmounts, or if `setup()` throws mid-execution.
+YieldItem onDispose(VoidCallback callback) => _DisposeItem(callback);
+
+/// Subscribes the owning element to [listenable] so notifications trigger a
+/// rebuild, automatically removing the listener on unmount.
+YieldItem watch(Listenable listenable) => _WatchItem(listenable);
+
+/// Attaches [listener] to [listenable] and automatically removes it on unmount.
+///
+/// Useful inside [YieldState.setup] to react to another [YieldState] without
+/// rebuilding the hosting widget.
+YieldItem listen(Listenable listenable, VoidCallback listener) =>
+    _ListenItem(listenable, listener);
+
+/// Registers [callback] to run whenever the parent widget updates this element.
+YieldItem onUpdate<W>(void Function(W oldProps, W newProps) callback) {
+  return _UpdateItem((Object oldProps, Object newProps) {
+    callback(oldProps as W, newProps as W);
+  });
+}
+
+/// Mounts [state] by running its [YieldState.setup], scheduling its
+/// [YieldState.dispose] on unmount (after its own disposers run in LIFO order),
+/// and exposing it to descendants keyed by type [T].
+Iterable<YieldItem> provide<T extends YieldState>(
+  T state,
+  BuildContext context,
+) sync* {
+  yield onDispose(state.dispose);
+  yield* state.setup(context);
+  yield _ProvideItem(T, state);
+}
+
+/// Exposes [value] to descendants keyed by type [T] without running setup or
+/// disposing it on unmount.
+YieldItem provideValue<T extends Object>(T value) => _ProvideItem(T, value);
+
+/// Registers the repeating render closure for a [YieldWidget].
+///
+/// Must be yielded via `yield* build(...)` exactly once per [YieldWidget.setup].
+Iterable<YieldItem> build<W>(
+  Widget Function(BuildContext context, W props) builder,
+) sync* {
+  yield _BuildItem(
+    (BuildContext context, Object props) => builder(context, props as W),
+  );
+}

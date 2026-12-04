@@ -1,0 +1,23 @@
+# Generated platform runners (re-create locally with `flutter create --platforms=... .`)
+/android/
+/ios/
+/linux/
+/macos/
+/web/
+/windows/
+
+# Flutter / Dart / Pub
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+/build/
+/coverage/
+/pubspec.lock
+
+# IntelliJ / IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
