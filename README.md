@@ -6,9 +6,9 @@ Generator-driven state and UI library for Flutter, organized as a Dart Pub Works
 
 | Package | Path | Description |
 | --- | --- | --- |
-| `yielder` | [`packages/yielder`](packages/yielder/) | Zero-dependency Flutter library replacing `StatefulWidget`/`InheritedWidget` boilerplate with `sync*` generators. |
-| `yielder_lint` | [`packages/yielder_lint`](packages/yielder_lint/) | Native Dart analyzer plugin with lint rules and IDE/`dart fix` quick fixes for `yielder`. |
-| `yielder_example` | [`packages/yielder/example`](packages/yielder/example/) | Interactive gallery demonstrating every `yielder` pattern (see [`packages/yielder/example/README.md`](packages/yielder/example/README.md)). |
+| `yielder` | [`yielder/`](yielder/) | Zero-dependency Flutter library replacing `StatefulWidget`/`InheritedWidget` boilerplate with `sync*` generators. |
+| `yielder_lint` | [`yielder_lint/`](yielder_lint/) | Native Dart analyzer plugin with lint rules and IDE/`dart fix` quick fixes for `yielder`. |
+| `yielder_example` | [`yielder/example/`](yielder/example/) | Interactive gallery demonstrating every `yielder` pattern (see [`yielder/example/README.md`](yielder/example/README.md)). |
 
 ## Quick Commands
 
@@ -17,10 +17,10 @@ Generator-driven state and UI library for Flutter, organized as a Dart Pub Works
 flutter pub get
 
 # Run yielder unit & widget tests
-cd packages/yielder && flutter test
+cd yielder && flutter test
 
 # Run yielder_lint rule & quick-fix tests
-cd packages/yielder_lint && dart test
+cd yielder_lint && dart test   # (or flutter test)
 ```
 
 ## License

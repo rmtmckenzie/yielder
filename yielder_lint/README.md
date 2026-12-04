@@ -24,6 +24,6 @@ plugins:
 ## Running Tests
 
 ```bash
-cd packages/yielder_lint
+cd yielder_lint
 dart test
 ```
