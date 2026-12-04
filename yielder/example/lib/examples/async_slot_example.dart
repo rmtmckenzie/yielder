@@ -33,7 +33,7 @@ class AsyncSlotExample extends YieldWidget<AsyncSlotExample> {
     // Trigger an initial load on mount.
     load(label: 'Initial fetch', delay: const Duration(milliseconds: 250));
 
-    yield* build<AsyncSlotExample>((context, props) {
+    yield* build((context, props) {
       final statusWidget = switch (slot.state) {
         AsyncLoading() => const Text(
             'Status: Loading...',

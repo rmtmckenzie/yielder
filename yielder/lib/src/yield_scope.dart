@@ -79,7 +79,7 @@ class YieldScope extends YieldWidget<YieldScope> {
     for (final provider in providers) {
       yield* provider._mount(context);
     }
-    yield* build<YieldScope>((context, props) => props.child);
+    yield* build((context, props) => props.child);
   }
 }
 

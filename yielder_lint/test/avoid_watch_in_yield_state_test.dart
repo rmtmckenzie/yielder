@@ -61,7 +61,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final notifier = context.read<ChangeNotifier>();
     yield watch(notifier);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',

@@ -57,8 +57,9 @@ YieldItem watch(Listenable listenable) => _WatchItem(listenable);
 YieldItem listen(Listenable listenable, VoidCallback listener) =>
     _ListenItem(listenable, listener);
 
-/// Registers [callback] to run whenever the parent widget updates this element.
-YieldItem onUpdate<W>(void Function(W oldProps, W newProps) callback) {
+YieldItem _onUpdateDirective<W>(
+  void Function(W oldProps, W newProps) callback,
+) {
   return _UpdateItem((Object oldProps, Object newProps) {
     callback(oldProps as W, newProps as W);
   });
@@ -80,10 +81,15 @@ Iterable<YieldItem> provide<T extends YieldState>(
 /// disposing it on unmount.
 YieldItem provideValue<T extends Object>(T value) => _ProvideItem(T, value);
 
-/// Registers the repeating render closure for a [YieldWidget].
-///
-/// Must be yielded via `yield* build(...)` exactly once per [YieldWidget.setup].
-Iterable<YieldItem> build<W>(
+/// Registers a repeating render closure that does not depend on widget props
+/// (for example inside [YieldBuilder] or prop-less [YieldWidget]s).
+Iterable<YieldItem> render(
+  Widget Function(BuildContext context) builder,
+) sync* {
+  yield _BuildItem((BuildContext context, Object _) => builder(context));
+}
+
+Iterable<YieldItem> _buildDirective<W>(
   Widget Function(BuildContext context, W props) builder,
 ) sync* {
   yield _BuildItem(

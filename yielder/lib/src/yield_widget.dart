@@ -12,6 +12,19 @@ abstract class YieldWidget<W extends YieldWidget<W>> extends Widget {
   /// [provide], [provideValue]) and exactly one `yield* build(...)` closure.
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState);
 
+  /// Registers the repeating render closure for this widget with [props]
+  /// automatically typed as [W].
+  @protected
+  Iterable<YieldItem> build(
+    Widget Function(BuildContext context, W props) builder,
+  ) => _buildDirective<W>(builder);
+
+  /// Registers [callback] to run whenever the parent widget updates this
+  /// element, with `oldProps` and `newProps` automatically typed as [W].
+  @protected
+  YieldItem onUpdate(void Function(W oldProps, W newProps) callback) =>
+      _onUpdateDirective<W>(callback);
+
   @override
   ComponentElement createElement() => _YieldElement<W>(this as W);
 }

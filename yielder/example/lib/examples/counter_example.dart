@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 import 'package:yielder/yielder.dart';
-import 'package:yielder/yielder.dart' as y;
 
 import '../demo_widgets.dart';
 
@@ -38,9 +37,7 @@ class CounterExample extends StatelessWidget {
             setup: (context, setState) sync* {
               var taps = 0;
 
-              // Inside a StatelessWidget, `build` refers to StatelessWidget.build,
-              // so prefix yielder's `build` directive when using YieldBuilder.
-              yield* y.build((context, _) {
+              yield* render((context) {
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -76,7 +73,7 @@ class _CounterCard extends YieldWidget<_CounterCard> {
     // Runs once on mount; `count` stays alive in lexical scope across rebuilds.
     var count = 0;
 
-    yield* build<_CounterCard>((context, props) {
+    yield* build((context, props) {
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(

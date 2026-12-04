@@ -15,7 +15,7 @@ class _CounterWidget extends YieldWidget<_CounterWidget> {
     onSetup?.call();
     var count = 0;
 
-    yield* build<_CounterWidget>((context, props) {
+    yield* build((context, props) {
       props.onBuild?.call();
       return GestureDetector(
         onTap: () => setState(() => count++),
@@ -31,7 +31,7 @@ class _ConstCounterCard extends YieldWidget<_ConstCounterCard> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var count = 0;
-    yield* build<_ConstCounterCard>(
+    yield* build(
       (context, props) => GestureDetector(
         onTap: () => setState(() => count++),
         child: Text('$count'),
@@ -61,7 +61,7 @@ class _DisposableWidget extends YieldWidget<_DisposableWidget> {
     yield onDispose(controller.dispose);
     yield onDispose(() => subscription.cancel());
 
-    yield* build<_DisposableWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 
@@ -92,10 +92,10 @@ class _GreetingWidget extends YieldWidget<_GreetingWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     onSetup();
-    yield onUpdate<_GreetingWidget>((oldProps, newProps) {
+    yield onUpdate((oldProps, newProps) {
       onPropsUpdated(oldProps.name, newProps.name);
     });
-    yield* build<_GreetingWidget>((context, props) => Text(props.name));
+    yield* build((context, props) => Text(props.name));
   }
 }
 
@@ -107,7 +107,7 @@ class _MediaQueryReaderInBuild extends YieldWidget<_MediaQueryReaderInBuild> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     onSetup();
-    yield* build<_MediaQueryReaderInBuild>((context, props) {
+    yield* build((context, props) {
       final brightness = MediaQuery.of(context).platformBrightness;
       return Text(brightness.name);
     });
@@ -121,7 +121,7 @@ class _MediaQueryReaderInSetup extends YieldWidget<_MediaQueryReaderInSetup> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     // Mistakenly calling MediaQuery.of(context) directly in setup().
     final brightness = MediaQuery.of(context).platformBrightness;
-    yield* build<_MediaQueryReaderInSetup>(
+    yield* build(
       (context, props) => Text(brightness.name),
     );
   }
@@ -146,7 +146,7 @@ class _AsyncCompleterWidget extends YieldWidget<_AsyncCompleterWidget> {
       });
     });
 
-    yield* build<_AsyncCompleterWidget>((context, props) => Text(label));
+    yield* build((context, props) => Text(label));
   }
 }
 
@@ -164,8 +164,8 @@ class _DoubleBuildWidget extends YieldWidget<_DoubleBuildWidget> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    yield* build<_DoubleBuildWidget>((context, props) => const SizedBox());
-    yield* build<_DoubleBuildWidget>((context, props) => const SizedBox());
+    yield* build((context, props) => const SizedBox());
+    yield* build((context, props) => const SizedBox());
   }
 }
 
@@ -176,7 +176,7 @@ class _SetStateDuringSetupWidget extends YieldWidget<_SetStateDuringSetupWidget>
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var value = 'initial';
     setState(() => value = 'updated-in-setup');
-    yield* build<_SetStateDuringSetupWidget>((context, props) => Text(value));
+    yield* build((context, props) => Text(value));
   }
 }
 
@@ -257,7 +257,7 @@ void main() {
             setup: (context, setState) sync* {
               setupCalls++;
               var count = 0;
-              yield* build((context, _) {
+              yield* render((context) {
                 return GestureDetector(
                   onTap: () => setState(() => count++),
                   child: Text('builder:$count'),
@@ -339,7 +339,7 @@ void main() {
                 log.add('throwing');
                 throw StateError('dispose boom');
               });
-              yield* build((context, _) => const SizedBox.shrink());
+              yield* render((context) => const SizedBox.shrink());
             },
           ),
         ),

@@ -88,19 +88,28 @@ bool isYieldBuilderSetup(FunctionExpression node) {
   return hasSupertype(type.element, 'YieldBuilder', uriPredicate: isYielderUri);
 }
 
-/// Returns `true` if [element] is a top-level directive function from
-/// `package:yielder` with the given [name].
+/// Returns `true` if [element] is a top-level directive function or
+/// `YieldWidget` instance directive method from `package:yielder` with the
+/// given [name].
 bool isYielderDirective(Element? element, String name) {
-  if (element is! TopLevelFunctionElement) return false;
-  return element.name == name && isYielderUri(element.library.uri);
+  if (element is TopLevelFunctionElement) {
+    return element.name == name && isYielderUri(element.library.uri);
+  }
+  if (element is MethodElement) {
+    return element.name == name && isYielderUri(element.library.uri);
+  }
+  return false;
 }
 
-/// Returns `true` if [node] is a `yield* build(...)` statement.
+/// Returns `true` if [node] is a `yield* build(...)` or `yield* render(...)`
+/// statement.
 bool isYieldBuildStatement(YieldStatement node) {
   if (node.star == null) return false;
   final expr = node.expression;
   if (expr is! MethodInvocation) return false;
-  return isYielderDirective(expr.methodName.element, 'build');
+  final element = expr.methodName.element;
+  return isYielderDirective(element, 'build') ||
+      isYielderDirective(element, 'render');
 }
 
 /// Returns `true` if [node] is a `yield onDispose(...)` statement.

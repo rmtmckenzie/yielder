@@ -19,7 +19,7 @@ class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
     var showTimer = true;
     final disposalLog = <String>[];
 
-    yield* build<PropsAndLifecycleExample>((context, props) {
+    yield* build((context, props) {
       // Inherited lookups like MediaQuery.of(context) belong inside build(...),
       // never at the top of setup().
       final width = MediaQuery.sizeOf(context).width.round();
@@ -101,13 +101,13 @@ class _GreetingBanner extends YieldWidget<_GreetingBanner> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var lastTransition = 'Initial mount';
 
-    yield onUpdate<_GreetingBanner>((oldProps, newProps) {
+    yield onUpdate((oldProps, newProps) {
       if (oldProps.name != newProps.name) {
         lastTransition = '${oldProps.name} -> ${newProps.name}';
       }
     });
 
-    yield* build<_GreetingBanner>((context, props) {
+    yield* build((context, props) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -150,7 +150,7 @@ class _LiveTickerCard extends YieldWidget<_LiveTickerCard> {
       onDisposed('timer_canceled');
     });
 
-    yield* build<_LiveTickerCard>((context, props) {
+    yield* build((context, props) {
       return Text(
         'Elapsed: ${seconds}s',
         style: const TextStyle(

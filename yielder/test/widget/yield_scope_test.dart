@@ -84,7 +84,7 @@ class _CartWatcher extends YieldWidget<_CartWatcher> {
     final cart = context.read<_CartState>();
     yield watch(cart);
 
-    yield* build<_CartWatcher>((context, props) {
+    yield* build((context, props) {
       props.onBuild();
       return GestureDetector(
         onTap: cart.addItem,
@@ -113,7 +113,7 @@ class _CheckoutWatcher extends YieldWidget<_CheckoutWatcher> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final checkout = context.read<_CheckoutState>();
     yield watch(checkout);
-    yield* build<_CheckoutWatcher>(
+    yield* build(
       (context, props) => Text('checkout:${checkout.syncedItems}'),
     );
   }
@@ -138,7 +138,7 @@ class _DirectProvideWidget extends YieldWidget<_DirectProvideWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     yield* provide<_CartState>(cart, context);
     yield provideValue<String>(label);
-    yield* build<_DirectProvideWidget>((context, props) => props.child);
+    yield* build((context, props) => props.child);
   }
 }
 

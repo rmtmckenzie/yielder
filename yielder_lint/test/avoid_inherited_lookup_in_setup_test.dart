@@ -25,7 +25,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final theme = Theme.of(context);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -45,7 +45,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final size = MediaQuery.sizeOf(context);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -65,7 +65,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     context.dependOnInheritedWidgetOfExactType<MediaQuery>();
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -84,7 +84,7 @@ class MyWidget extends YieldWidget<MyWidget> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    yield* build<MyWidget>((context, props) {
+    yield* build((context, props) {
       Theme.of(context);
       MediaQuery.sizeOf(context);
       return const SizedBox.shrink();

@@ -120,7 +120,7 @@ class _CartControls extends YieldWidget<_CartControls> {
     final cart = context.read<CartState>();
     yield watch(cart);
 
-    yield* build<_CartControls>((context, props) {
+    yield* build((context, props) {
       return Row(
         children: [
           Text(
@@ -149,7 +149,7 @@ class _OrderSummaryView extends YieldWidget<_OrderSummaryView> {
     final summary = context.read<OrderSummaryState>();
     yield watch(summary);
 
-    yield* build<_OrderSummaryView>((context, props) {
+    yield* build((context, props) {
       final missing = context.maybeRead<String>();
       return Text(
         'OrderSummaryState listen() updates: ${summary.totalUpdates} '
@@ -171,7 +171,7 @@ class _PriceQuote extends YieldWidget<_PriceQuote> {
     final policy = context.read<PricingPolicy>();
     yield watch(cart);
 
-    yield* build<_PriceQuote>((context, props) {
+    yield* build((context, props) {
       final total = policy.priceFor(cart.items).toStringAsFixed(2);
       return Text(
         '${props.title}: ${policy.label} -> \$$total',

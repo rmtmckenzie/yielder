@@ -133,14 +133,15 @@ sealed class YieldItem {
 YieldItem onDispose(VoidCallback callback) => throw UnimplementedError();
 YieldItem watch(Listenable listenable) => throw UnimplementedError();
 YieldItem listen(Listenable listenable, VoidCallback listener) => throw UnimplementedError();
-YieldItem onUpdate<W>(void Function(W oldProps, W newProps) callback) => throw UnimplementedError();
 Iterable<YieldItem> provide<T extends YieldState>(T state, BuildContext context) sync* {}
 YieldItem provideValue<T extends Object>(T value) => throw UnimplementedError();
-Iterable<YieldItem> build<W>(Widget Function(BuildContext context, W props) builder) sync* {}
+Iterable<YieldItem> render(Widget Function(BuildContext context) builder) sync* {}
 
 abstract class YieldWidget<W extends YieldWidget<W>> extends Widget {
   const YieldWidget({super.key});
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState);
+  Iterable<YieldItem> build(Widget Function(BuildContext context, W props) builder) sync* {}
+  YieldItem onUpdate(void Function(W oldProps, W newProps) callback) => throw UnimplementedError();
 }
 
 class YieldBuilder extends YieldWidget<YieldBuilder> {

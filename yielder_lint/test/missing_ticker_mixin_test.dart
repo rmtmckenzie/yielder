@@ -27,7 +27,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = AnimationController(vsync: context);
     yield onDispose(controller.dispose);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -48,7 +48,7 @@ class MyWidget extends YieldWidget<MyWidget> with YieldTickerMixin<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = AnimationController(vsync: vsyncOf(context));
     yield onDispose(controller.dispose);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -67,7 +67,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = AnimationController(vsync: context);
     yield onDispose(controller.dispose);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''';

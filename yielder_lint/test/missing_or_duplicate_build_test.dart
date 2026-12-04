@@ -46,13 +46,13 @@ class MyWidget extends YieldWidget<MyWidget> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
         [
-          error(MissingOrDuplicateBuildRule.duplicateBuildCode, 318, 68),
+          error(MissingOrDuplicateBuildRule.duplicateBuildCode, 308, 58),
         ],
       );
     });
@@ -68,7 +68,7 @@ class MyWidget extends YieldWidget<MyWidget> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',

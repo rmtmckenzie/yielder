@@ -26,7 +26,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = TextEditingController();
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -47,7 +47,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = TextEditingController();
     yield onDispose(controller.dispose);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -68,7 +68,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final custom = CustomController();
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -91,7 +91,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final timer = Timer(Duration.zero, () {});
     final sub = stream.listen((_) {});
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -112,7 +112,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final slot = AsyncSlot<int>();
     yield* provide(slot, context);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -132,7 +132,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = context.read<TextEditingController>();
     yield watch(controller);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -150,7 +150,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = TextEditingController();
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''';
@@ -173,7 +173,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = TextEditingController();
     yield onDispose(controller.dispose);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -193,7 +193,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final sub = stream.listen((_) {});
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''';
@@ -218,7 +218,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final sub = stream.listen((_) {});
     yield onDispose(sub.cancel);
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''',
@@ -243,7 +243,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final events = MySink();
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''';
@@ -267,7 +267,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final entry = OverlayEntry(builder: (_) => const SizedBox.shrink());
-    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+    yield* build((context, props) => const SizedBox.shrink());
   }
 }
 ''';

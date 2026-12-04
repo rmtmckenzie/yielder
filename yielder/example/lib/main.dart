@@ -73,7 +73,7 @@ class _ExampleGallery extends YieldWidget<_ExampleGallery> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var selectedIndex = 0;
 
-    yield* build<_ExampleGallery>((context, props) {
+    yield* build((context, props) {
       final active = _examples[selectedIndex];
 
       return ColoredBox(

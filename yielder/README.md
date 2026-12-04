@@ -32,7 +32,7 @@ class CounterCard extends YieldWidget<CounterCard> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var count = 0;
 
-    yield* build<CounterCard>((context, props) {
+    yield* build((context, props) {
       return GestureDetector(
         onTap: () => setState(() => count++),
         child: Text('${props.label}: $count'),
@@ -65,7 +65,7 @@ class CartView extends YieldWidget<CartView> {
     final cart = context.read<CartState>();
     yield watch(cart);
 
-    yield* build<CartView>((context, props) {
+    yield* build((context, props) {
       return GestureDetector(
         onTap: cart.addItem,
         child: Text('Items: ${cart.items}'),
@@ -82,10 +82,11 @@ class CartView extends YieldWidget<CartView> {
 | `onDispose(cb)` | `yield onDispose(...)` | Runs `cb` in reverse (LIFO) order on unmount or partial-setup failure. |
 | `watch(listenable)` | `yield watch(...)` | Rebuilds the owning widget when `listenable` notifies; removes listener on unmount. |
 | `listen(listenable, fn)` | `yield listen(a, fn)` | Runs `fn` when `listenable` notifies without rebuilding the host; removes listener on unmount. |
-| `onUpdate<W>(cb)` | `yield onUpdate(...)` | Invoked with `(oldProps, newProps)` whenever the parent updates the widget. |
+| `onUpdate(cb)` | `yield onUpdate(...)` | Instance method on `YieldWidget<W>`: invoked with typed `(oldProps, newProps)` on parent updates. |
 | `provide<T>(state, context)` | `yield* provide(s, context)` | Runs `state.setup(context)`, registers `state.dispose`, and exposes `state` under type `T`. |
 | `provideValue<T>(value)` | `yield provideValue<T>(v)` | Exposes `value` under type `T` without setup or disposal. |
-| `build<W>(builder)` | `yield* build(...)` | Registers the repeating render closure (must be yielded once per `YieldWidget`). |
+| `build(builder)` | `yield* build(...)` | Instance method on `YieldWidget<W>`: registers the render closure with typed `(context, props)`. |
+| `render(builder)` | `yield* render(...)` | Top-level directive for `YieldBuilder` (or prop-less widgets): registers `(context) => Widget`. |
 
 ### Async & Animations
 

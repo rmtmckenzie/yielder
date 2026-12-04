@@ -24,7 +24,7 @@ class _AnimatedBox extends YieldWidget<_AnimatedBox>
     });
     controller.forward();
 
-    yield* build<_AnimatedBox>(
+    yield* build(
       (context, props) => Text(controller.value.toStringAsFixed(2)),
     );
   }
@@ -46,7 +46,7 @@ class _LeakyTickerWidget extends YieldWidget<_LeakyTickerWidget>
     // Intentionally omit `yield onDispose(controller.dispose);`
     controller.forward();
 
-    yield* build<_LeakyTickerWidget>(
+    yield* build(
       (context, props) => const SizedBox.shrink(),
     );
   }
