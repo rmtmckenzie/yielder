@@ -18,8 +18,9 @@ To run the app on a platform of your choice, generate the runner(s) locally from
 cd example
 
 # Generate one or more platform runners (pick whichever you want to run on):
-flutter create --org com.github.rmtmckenzie --platforms=web,macos .
-# Other supported platforms: windows, linux, ios, android
+flutter create --platforms=web .
+# Other supported platforms: macos, windows, linux, ios, android
+# optionally pass an org i.e. --org com.github.rmtmckenzie
 
 # Fetch dependencies and run:
 flutter pub get

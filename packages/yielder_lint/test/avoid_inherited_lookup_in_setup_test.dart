@@ -1,0 +1,98 @@
+import 'package:test/test.dart';
+import 'package:yielder_lint/src/rules/avoid_inherited_lookup_in_setup.dart';
+
+import 'support/yielder_test_base.dart';
+
+void main() {
+  group('yielder_avoid_inherited_lookup_in_setup', () {
+    late YielderRuleHarness harness;
+
+    setUp(() {
+      harness = YielderRuleHarness(AvoidInheritedLookupInSetupRule())..setUp();
+    });
+
+    tearDown(() => harness.tearDown());
+
+    test('flags Theme.of(context) in setup()', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/material.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    final theme = Theme.of(context);
+    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+  }
+}
+''',
+        [harness.lint(260, 17)],
+      );
+    });
+
+    test('flags MediaQuery.sizeOf(context) in setup()', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    final size = MediaQuery.sizeOf(context);
+    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+  }
+}
+''',
+        [harness.lint(258, 26)],
+      );
+    });
+
+    test('flags context.dependOnInheritedWidgetOfExactType in setup()', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    context.dependOnInheritedWidgetOfExactType<MediaQuery>();
+    yield* build<MyWidget>((context, props) => const SizedBox.shrink());
+  }
+}
+''',
+        [harness.lint(245, 56)],
+      );
+    });
+
+    test('allows inherited lookups inside yield* build(...)', () async {
+      await harness.assertNoDiagnostics(
+        r'''
+import 'package:flutter/material.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    yield* build<MyWidget>((context, props) {
+      Theme.of(context);
+      MediaQuery.sizeOf(context);
+      return const SizedBox.shrink();
+    });
+  }
+}
+''',
+      );
+    });
+  });
+}

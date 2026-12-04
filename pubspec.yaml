@@ -1,16 +1,10 @@
-name: yielder
-description: "Generator-driven state and UI library for Flutter."
-version: 0.1.0
+name: yielder_workspace
+publish_to: none
 
 environment:
-  sdk: ^3.4.0
-  flutter: ">=3.22.0"
+  sdk: ^3.10.0
 
-dependencies:
-  flutter:
-    sdk: flutter
-
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^6.0.0
+workspace:
+  - packages/yielder
+  - packages/yielder/example
+  - packages/yielder_lint

@@ -1,0 +1,29 @@
+# yielder_lint
+
+Native Dart analyzer plugin providing static lint rules and IDE quick fixes for [`yielder`](../yielder/).
+
+## Enabling in Your Project
+
+Add `yielder_lint` under `plugins:` in your project's `analysis_options.yaml`:
+
+```yaml
+plugins:
+  yielder_lint: ^0.1.0
+```
+
+## Rules & Quick Fixes
+
+| Rule | Quick Fix | Description |
+| --- | --- | --- |
+| `yielder_undisposed_resource` | Inserts `yield onDispose(<var>.<dispose\|cancel\|close\|remove>);` | Flags controllers (`ChangeNotifier` subtypes like `AnimationController`, `TextEditingController`, `ScrollController`, `FocusNode`, `ValueNotifier`, `YieldState`), `StreamSubscription`, `StreamController`/`Sink`, `Timer`, `Ticker`, and `OverlayEntry` created in `setup()` without disposal or `yield* provide(...)`. |
+| `yielder_avoid_inherited_lookup_in_setup` | — | Flags `Theme.of(context)`, `MediaQuery.of(context)` / `MediaQuery.sizeOf(context)`, `Navigator.of(context)`, `context.dependOnInheritedWidgetOfExactType()`, etc. called directly inside `setup()` instead of inside `yield* build(...)`. |
+| `yielder_missing_or_duplicate_build` | — | Flags `YieldWidget.setup()` / `YieldBuilder(setup: ...)` that omit `yield* build(...)` or yield `build(...)` more than once. |
+| `yielder_avoid_watch_in_yield_state` | — | Flags `yield watch(...)` inside `YieldState.setup()`, where `yield listen(...)` is almost always intended instead. |
+| `yielder_missing_ticker_mixin` | Adds `with YieldTickerMixin<W>` | Flags creating an `AnimationController` inside a `YieldWidget` that does not mix in `YieldTickerMixin`. |
+
+## Running Tests
+
+```bash
+cd packages/yielder_lint
+dart test
+```
