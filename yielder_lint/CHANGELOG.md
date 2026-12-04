@@ -7,3 +7,4 @@
   * `yielder_missing_or_duplicate_build`
   * `yielder_avoid_watch_in_yield_state`
   * `yielder_missing_ticker_mixin` (with quick fix to add `with YieldTickerMixin<W>`)
+  * `yielder_prefer_props_in_build` (with quick fix to rewrite stale `this` accesses in `build()` to `props.*`)

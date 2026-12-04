@@ -20,6 +20,7 @@ plugins:
 | `yielder_missing_or_duplicate_build` | — | Flags `YieldWidget.setup()` / `YieldBuilder(setup: ...)` that omit `yield* build(...)` or yield `build(...)` more than once. |
 | `yielder_avoid_watch_in_yield_state` | — | Flags `yield watch(...)` inside `YieldState.setup()`, where `yield listen(...)` is almost always intended instead. |
 | `yielder_missing_ticker_mixin` | Adds `with YieldTickerMixin<W>` | Flags creating an `AnimationController` inside a `YieldWidget` that does not mix in `YieldTickerMixin`. |
+| `yielder_prefer_props_in_build` | Replaces with `props.<member>` (or `${props.<member>}`) | Flags accessing widget fields/methods via `this` inside `yield* build(...)`, which captures the initial widget instance instead of the latest `props`. |
 
 ## Running Tests
 

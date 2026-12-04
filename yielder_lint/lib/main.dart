@@ -3,10 +3,12 @@ import 'package:analysis_server_plugin/registry.dart';
 
 import 'src/fixes/add_on_dispose_fix.dart';
 import 'src/fixes/add_ticker_mixin_fix.dart';
+import 'src/fixes/use_props_in_build_fix.dart';
 import 'src/rules/avoid_inherited_lookup_in_setup.dart';
 import 'src/rules/avoid_watch_in_yield_state.dart';
 import 'src/rules/missing_or_duplicate_build.dart';
 import 'src/rules/missing_ticker_mixin.dart';
+import 'src/rules/prefer_props_in_build.dart';
 import 'src/rules/undisposed_resource.dart';
 
 /// Entry point discovered by the Dart Analysis Server when `yielder_lint` is
@@ -24,6 +26,7 @@ class YielderLintPlugin extends Plugin {
     registry.registerWarningRule(MissingOrDuplicateBuildRule());
     registry.registerWarningRule(AvoidWatchInYieldStateRule());
     registry.registerWarningRule(MissingTickerMixinRule());
+    registry.registerWarningRule(PreferPropsInBuildRule());
 
     registry.registerFixForRule(
       UndisposedResourceRule.code,
@@ -32,6 +35,10 @@ class YielderLintPlugin extends Plugin {
     registry.registerFixForRule(
       MissingTickerMixinRule.code,
       AddTickerMixinFix.new,
+    );
+    registry.registerFixForRule(
+      PreferPropsInBuildRule.code,
+      UsePropsInBuildFix.new,
     );
   }
 }
