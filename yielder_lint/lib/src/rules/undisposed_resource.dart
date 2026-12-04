@@ -122,9 +122,11 @@ class _SetupResourceCollector extends RecursiveAstVisitor<void> {
 
   @override
   void visitYieldStatement(YieldStatement node) {
-    if (isYieldOnDisposeStatement(node) || node.star != null) {
+    if (isYieldOnDisposeStatement(node) ||
+        isYieldProvideStatement(node) ||
+        node.star != null) {
       // Any variable referenced inside `yield onDispose(...)`,
-      // `yield* provide(...)`, or a custom `yield*` helper is treated as
+      // `yield provide(...)`, or a custom `yield*` helper is treated as
       // handled to avoid false positives.
       final refCollector = _IdentifierElementCollector();
       node.expression.accept(refCollector);

@@ -83,7 +83,7 @@ class CartView extends YieldWidget<CartView> {
 | `watch(listenable)` | `yield watch(...)` | Rebuilds the owning widget when `listenable` notifies; removes listener on unmount. |
 | `listen(listenable, fn)` | `yield listen(a, fn)` | Runs `fn` when `listenable` notifies without rebuilding the host; removes listener on unmount. |
 | `onUpdate(cb)` | `yield onUpdate(...)` | Instance method on `YieldWidget<W>`: invoked with typed `(oldProps, newProps)` on parent updates. |
-| `provide<T>(state, context)` | `yield* provide(s, context)` | Runs `state.setup(context)`, registers `state.dispose`, and exposes `state` under type `T`. |
+| `provide<T>(value)` | `yield provide(s)` | Exposes `value` under type `T`; if it is a `YieldState`, also runs `setup(context)` and schedules `dispose()` on unmount. |
 | `provideValue<T>(value)` | `yield provideValue<T>(v)` | Exposes `value` under type `T` without setup or disposal. |
 | `build(builder)` | `yield* build(...)` | Instance method on `YieldWidget<W>`: registers the render closure with typed `(context, props)`. |
 | `render(builder)` | `yield* render(...)` | Top-level directive for `YieldBuilder` (or prop-less widgets): registers `(context) => Widget`. |

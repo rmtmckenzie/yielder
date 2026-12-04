@@ -111,7 +111,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final slot = AsyncSlot<int>();
-    yield* provide(slot, context);
+    yield provide(slot);
     yield* build((context, props) => const SizedBox.shrink());
   }
 }

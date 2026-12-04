@@ -133,7 +133,7 @@ sealed class YieldItem {
 YieldItem onDispose(VoidCallback callback) => throw UnimplementedError();
 YieldItem watch(Listenable listenable) => throw UnimplementedError();
 YieldItem listen(Listenable listenable, VoidCallback listener) => throw UnimplementedError();
-Iterable<YieldItem> provide<T extends YieldState>(T state, BuildContext context) sync* {}
+YieldItem provide<T extends Object>(T value) => throw UnimplementedError();
 YieldItem provideValue<T extends Object>(T value) => throw UnimplementedError();
 Iterable<YieldItem> render(Widget Function(BuildContext context) builder) sync* {}
 

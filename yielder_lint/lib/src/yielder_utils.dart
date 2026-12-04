@@ -120,9 +120,9 @@ bool isYieldOnDisposeStatement(YieldStatement node) {
   return isYielderDirective(expr.methodName.element, 'onDispose');
 }
 
-/// Returns `true` if [node] is a `yield* provide(...)` statement.
+/// Returns `true` if [node] is a `yield provide(...)` statement.
 bool isYieldProvideStatement(YieldStatement node) {
-  if (node.star == null) return false;
+  if (node.star != null) return false;
   final expr = node.expression;
   if (expr is! MethodInvocation) return false;
   return isYielderDirective(expr.methodName.element, 'provide');

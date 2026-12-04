@@ -82,34 +82,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
     try {
       final items = (widget as W).setup(this, _setState);
       for (final item in items) {
-        switch (item) {
-          case _DisposeItem(:final callback):
-            _disposers.add(callback);
-          case _WatchItem(:final listenable):
-            void listener() => _setState();
-            listenable.addListener(listener);
-            _disposers.add(() => listenable.removeListener(listener));
-          case _ListenItem(:final listenable, :final listener):
-            listenable.addListener(listener);
-            _disposers.add(() => listenable.removeListener(listener));
-          case _UpdateItem(:final callback):
-            _updaters.add(callback);
-          case _ProvideItem(:final type, :final value):
-            if (!_hasLocalProviders) {
-              _hasLocalProviders = true;
-              final parentScope = getInheritedWidgetOfExactType<_YieldScope>();
-              if (parentScope != null) {
-                _provided.addAll(parentScope.registry);
-              }
-            }
-            _provided[type] = value;
-          case _BuildItem(:final builder):
-            assert(
-              _builder == null,
-              'YieldWidget.setup() yielded build(...) more than once in $widget.',
-            );
-            _builder = builder;
-        }
+        _processItem(item);
       }
 
       assert(
@@ -124,6 +97,43 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
     }
 
     _isSettingUp = false;
+  }
+
+  void _processItem(YieldItem item) {
+    switch (item) {
+      case _DisposeItem(:final callback):
+        _disposers.add(callback);
+      case _WatchItem(:final listenable):
+        void listener() => _setState();
+        listenable.addListener(listener);
+        _disposers.add(() => listenable.removeListener(listener));
+      case _ListenItem(:final listenable, :final listener):
+        listenable.addListener(listener);
+        _disposers.add(() => listenable.removeListener(listener));
+      case _UpdateItem(:final callback):
+        _updaters.add(callback);
+      case _ProvideItem(:final type, :final value, :final managed):
+        if (managed && value is YieldState) {
+          _disposers.add(value.dispose);
+          for (final stateItem in value.setup(this)) {
+            _processItem(stateItem);
+          }
+        }
+        if (!_hasLocalProviders) {
+          _hasLocalProviders = true;
+          final parentScope = getInheritedWidgetOfExactType<_YieldScope>();
+          if (parentScope != null) {
+            _provided.addAll(parentScope.registry);
+          }
+        }
+        _provided[type] = value;
+      case _BuildItem(:final builder):
+        assert(
+          _builder == null,
+          'YieldWidget.setup() yielded build(...) more than once in $widget.',
+        );
+        _builder = builder;
+    }
   }
 
   void _cleanupAfterError() {

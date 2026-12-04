@@ -32,9 +32,10 @@ final class _UpdateItem extends YieldItem {
 }
 
 final class _ProvideItem extends YieldItem {
-  const _ProvideItem(this.type, this.value);
+  const _ProvideItem(this.type, this.value, {this.managed = false});
   final Type type;
   final Object value;
+  final bool managed;
 }
 
 final class _BuildItem extends YieldItem {
@@ -65,17 +66,13 @@ YieldItem _onUpdateDirective<W>(
   });
 }
 
-/// Mounts [state] by running its [YieldState.setup], scheduling its
-/// [YieldState.dispose] on unmount (after its own disposers run in LIFO order),
-/// and exposing it to descendants keyed by type [T].
-Iterable<YieldItem> provide<T extends YieldState>(
-  T state,
-  BuildContext context,
-) sync* {
-  yield onDispose(state.dispose);
-  yield* state.setup(context);
-  yield _ProvideItem(T, state);
-}
+/// Exposes [value] to descendants keyed by type [T].
+///
+/// If [value] is a [YieldState], its [YieldState.setup] is automatically
+/// mounted into the owning element and its [YieldState.dispose] is scheduled
+/// on unmount (after its own disposers run in LIFO order).
+YieldItem provide<T extends Object>(T value) =>
+    _ProvideItem(T, value, managed: true);
 
 /// Exposes [value] to descendants keyed by type [T] without running setup or
 /// disposing it on unmount.

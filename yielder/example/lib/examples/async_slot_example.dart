@@ -4,7 +4,7 @@ import 'package:yielder/yielder.dart';
 import '../demo_widgets.dart';
 
 /// Demonstrates:
-/// - `AsyncSlot<T>` provided directly via `yield* provide(...)`
+/// - `AsyncSlot<T>` provided directly via `yield provide(...)`
 /// - Exhaustive Dart 3 `switch` over sealed `AsyncState<T>`
 /// - Race-condition protection when starting a fast request after a slow one
 class AsyncSlotExample extends YieldWidget<AsyncSlotExample> {
@@ -13,7 +13,7 @@ class AsyncSlotExample extends YieldWidget<AsyncSlotExample> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final slot = AsyncSlot<String>();
-    yield* provide(slot, context);
+    yield provide(slot);
     yield watch(slot);
 
     Future<void> load({

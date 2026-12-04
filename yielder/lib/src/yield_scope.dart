@@ -28,17 +28,11 @@ class Provide<T extends Object> {
   final T? _value;
   final bool _isValue;
 
-  Iterable<YieldItem> _mount(BuildContext context) sync* {
+  YieldItem _mount(BuildContext context) {
     if (_isValue) {
-      yield _ProvideItem(T, _value as T);
-    } else {
-      final instance = _create!(context);
-      if (instance is YieldState) {
-        yield onDispose(instance.dispose);
-        yield* instance.setup(context);
-      }
-      yield _ProvideItem(T, instance);
+      return _ProvideItem(T, _value as T);
     }
+    return _ProvideItem(T, _create!(context), managed: true);
   }
 }
 
@@ -77,7 +71,7 @@ class YieldScope extends YieldWidget<YieldScope> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     for (final provider in providers) {
-      yield* provider._mount(context);
+      yield provider._mount(context);
     }
     yield* build((context, props) => props.child);
   }

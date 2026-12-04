@@ -136,7 +136,7 @@ class _DirectProvideWidget extends YieldWidget<_DirectProvideWidget> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    yield* provide<_CartState>(cart, context);
+    yield provide<_CartState>(cart);
     yield provideValue<String>(label);
     yield* build((context, props) => props.child);
   }
