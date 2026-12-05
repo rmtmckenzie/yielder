@@ -64,13 +64,40 @@ class FocusNode extends ChangeNotifier {
   FocusNode();
 }
 
-class AnimationController extends ChangeNotifier {
+class Animation<T> implements Listenable {
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
+class AnimationController extends Animation<double> {
   AnimationController({required Object vsync, Duration? duration});
+  void dispose() {}
 }
 
 class OverlayEntry {
   OverlayEntry({required Widget Function(BuildContext) builder});
+  bool get mounted => true;
   void remove() {}
+  void dispose() {}
+}
+
+class Navigator {
+  static Object of(BuildContext context) => Object();
+}
+
+class Form {
+  static Object of(BuildContext context) => Object();
+}
+
+abstract class StatefulWidget extends Widget {
+  const StatefulWidget({super.key});
+}
+
+abstract class State<T extends StatefulWidget> {
+  T get widget => throw UnimplementedError();
+  Widget build(BuildContext context);
 }
 
 abstract class BuildContext {
@@ -78,7 +105,8 @@ abstract class BuildContext {
 }
 
 abstract class Widget {
-  const Widget({Object? key});
+  const Widget({this.key});
+  final Object? key;
 }
 
 abstract class InheritedWidget extends Widget {
@@ -150,8 +178,19 @@ class YieldBuilder extends YieldWidget<YieldBuilder> {
     required Iterable<YieldItem> Function(BuildContext context, YieldSetState setState) setup,
   });
 
+  const factory YieldBuilder.ticker({
+    Object? key,
+    required Iterable<YieldItem> Function(BuildContext context, YieldSetState setState) setup,
+  }) = YieldBuilder;
+
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {}
+}
+
+sealed class Provide<T extends Object> {
+  const Provide._();
+  static Provide<T> create<T extends Object>(T Function(BuildContext context) create, {Object? tag}) => throw UnimplementedError();
+  static Provide<T> value<T extends Object>(T value, {Object? tag}) => throw UnimplementedError();
 }
 
 abstract class YieldState extends ChangeNotifier {
@@ -168,8 +207,9 @@ mixin YieldTickerMixin<W extends YieldWidget<W>> on YieldWidget<W> {
 }
 
 extension YieldContextExt on BuildContext {
-  T read<T extends Object>() => throw UnimplementedError();
-  T? maybeRead<T extends Object>() => null;
+  T read<T extends Object>({Object? tag}) => throw UnimplementedError();
+  T? maybeRead<T extends Object>({Object? tag}) => null;
+  TickerProvider get vsync => throw UnimplementedError();
 }
 ''');
 

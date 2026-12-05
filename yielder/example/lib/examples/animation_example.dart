@@ -15,25 +15,70 @@ class AnimationExample extends YieldWidget<AnimationExample> {
     var tickersEnabled = true;
 
     yield* build((context, props) {
-      return DemoCard(
-        title: 'YieldTickerMixin & AnimationController',
-        subtitle:
-            'Mixes in YieldTickerMixin for a TickerProvider, disposes via '
-            'onDispose, and respects TickerMode.',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TickerMode(
-              enabled: tickersEnabled,
-              child: const _AnimatedProgressBar(),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DemoCard(
+            title: 'YieldTickerMixin & AnimationController',
+            subtitle:
+                'Mixes in YieldTickerMixin for a TickerProvider, disposes via '
+                'onDispose, and respects TickerMode.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TickerMode(
+                  enabled: tickersEnabled,
+                  child: const _AnimatedProgressBar(),
+                ),
+                const SizedBox(height: 12),
+                DemoButton(
+                  label:
+                      tickersEnabled ? 'Mute TickerMode' : 'Unmute TickerMode',
+                  onPressed: () =>
+                      setState(() => tickersEnabled = !tickersEnabled),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            DemoButton(
-              label: tickersEnabled ? 'Mute TickerMode' : 'Unmute TickerMode',
-              onPressed: () => setState(() => tickersEnabled = !tickersEnabled),
+          ),
+          DemoCard(
+            title: 'Inline YieldBuilder.ticker & context.vsync',
+            subtitle:
+                'Create an AnimationController inline without defining a '
+                'separate YieldWidget subclass.',
+            child: YieldBuilder.ticker(
+              setup: (context, setState) sync* {
+                final controller = AnimationController(
+                  vsync: context.vsync,
+                  duration: const Duration(milliseconds: 400),
+                );
+                yield onDispose(controller.dispose);
+                yield watch(controller);
+
+                yield* render((context) {
+                  final pct = (controller.value * 100).round();
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Inline animation: $pct%',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Color(0xFF111827),
+                        ),
+                      ),
+                      DemoButton(
+                        label: controller.value > 0.5 ? 'Reset' : 'Play',
+                        onPressed: () => controller.value > 0.5
+                            ? controller.reverse()
+                            : controller.forward(),
+                      ),
+                    ],
+                  );
+                });
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       );
     });
   }

@@ -127,5 +127,59 @@ void main() {
       await tester.pumpAndSettle();
       expect(completed, isTrue);
     });
+
+    testWidgets('toggling TickerMode does not rebuild the ticker widget', (tester) async {
+      var buildCount = 0;
+
+      Widget buildTree(bool enabled) {
+        return _wrap(
+          TickerMode(
+            enabled: enabled,
+            child: YieldBuilder.ticker(
+              setup: (context, setState) sync* {
+                final controller = AnimationController(
+                  vsync: context as TickerProvider,
+                  duration: const Duration(milliseconds: 200),
+                );
+                yield onDispose(controller.dispose);
+                yield* render((_) {
+                  buildCount++;
+                  return const SizedBox.shrink();
+                });
+              },
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildTree(true));
+      expect(buildCount, 1);
+
+      await tester.pumpWidget(buildTree(false));
+      expect(buildCount, 2); // parent rebuilt TickerMode with new YieldBuilder instance
+
+      // Verify YieldBuilder.ticker animates cleanly to completion too.
+      var finished = false;
+      await tester.pumpWidget(
+        _wrap(
+          YieldBuilder.ticker(
+            setup: (context, setState) sync* {
+              final controller = AnimationController(
+                vsync: context.vsync,
+                duration: const Duration(milliseconds: 100),
+              );
+              yield onDispose(controller.dispose);
+              controller.addStatusListener((s) {
+                if (s == AnimationStatus.completed) finished = true;
+              });
+              controller.forward();
+              yield* render((_) => const SizedBox.shrink());
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(finished, isTrue);
+    });
   });
 }

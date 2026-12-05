@@ -1,6 +1,7 @@
 /// Generator-driven state and UI library for Flutter.
 library;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 

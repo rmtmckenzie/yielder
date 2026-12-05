@@ -8,7 +8,8 @@ import 'package:analyzer/error/error.dart';
 import '../yielder_utils.dart';
 
 /// Reports `YieldWidget.setup()` / `YieldBuilder(setup: ...)` generators that
-/// omit `yield* build(...)` or yield `build(...)` more than once.
+/// omit `yield* build(...)` / `yield* render(...)`, yield it more than once on
+/// the same execution path, or yield it inside a loop.
 class MissingOrDuplicateBuildRule extends MultiAnalysisRule {
   static const LintCode missingBuildCode = LintCode(
     'yielder_missing_build',
@@ -19,7 +20,8 @@ class MissingOrDuplicateBuildRule extends MultiAnalysisRule {
   static const LintCode duplicateBuildCode = LintCode(
     'yielder_duplicate_build',
     'YieldWidget.setup() must not yield build(...) more than once.',
-    correctionMessage: 'Remove the duplicate yield* build(...) statement.',
+    correctionMessage:
+        'Ensure yield* build(...) is reached at most once per setup().',
   );
 
   MissingOrDuplicateBuildRule()
@@ -85,20 +87,132 @@ class _Visitor extends SimpleAstVisitor<void> {
       return;
     }
 
-    if (collector.buildYields.length > 1) {
-      for (final duplicate in collector.buildYields.skip(1)) {
-        rule.reportAtNode(
-          duplicate,
-          diagnosticCode: MissingOrDuplicateBuildRule.duplicateBuildCode,
-        );
+    // Report any build inside a loop.
+    for (final inLoop in collector.buildsInLoops) {
+      rule.reportAtNode(
+        inLoop,
+        diagnosticCode: MissingOrDuplicateBuildRule.duplicateBuildCode,
+      );
+    }
+
+    // Report duplicates that can both execute on the same control-flow path
+    // (i.e. not separated into mutually exclusive branches of an if/switch).
+    final reported = <YieldStatement>{...collector.buildsInLoops};
+    for (var i = 0; i < collector.buildYields.length; i++) {
+      final first = collector.buildYields[i];
+      for (var j = i + 1; j < collector.buildYields.length; j++) {
+        final second = collector.buildYields[j];
+        if (reported.contains(second)) continue;
+        if (!_areMutuallyExclusive(first, second, body.block)) {
+          reported.add(second);
+          rule.reportAtNode(
+            second,
+            diagnosticCode: MissingOrDuplicateBuildRule.duplicateBuildCode,
+          );
+        }
       }
     }
+  }
+
+  bool _areMutuallyExclusive(
+    YieldStatement a,
+    YieldStatement b,
+    Block rootBlock,
+  ) {
+    final ancestorsA = _ancestorsUpTo(a, rootBlock);
+    final ancestorsB = _ancestorsUpTo(b, rootBlock);
+
+    for (final node in ancestorsA) {
+      if (!ancestorsB.contains(node)) continue;
+      if (node is IfStatement) {
+        final aInThen = _isDescendantOf(a, node.thenStatement);
+        final bInThen = _isDescendantOf(b, node.thenStatement);
+        final elseStmt = node.elseStatement;
+        if (elseStmt != null) {
+          final aInElse = _isDescendantOf(a, elseStmt);
+          final bInElse = _isDescendantOf(b, elseStmt);
+          if ((aInThen && bInElse) || (aInElse && bInThen)) {
+            return true;
+          }
+        }
+      } else if (node is SwitchStatement) {
+        final memberA = _enclosingSwitchMember(a, node);
+        final memberB = _enclosingSwitchMember(b, node);
+        if (memberA != null && memberB != null && memberA != memberB) {
+          return true;
+        }
+      }
+    }
+
+    // Also treat `a` as exclusive with `b` if `a` is inside a branch that
+    // terminates with `return` (or `throw`) before `b` is reached.
+    if (_branchTerminatesBefore(a, b, rootBlock)) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _branchTerminatesBefore(
+    YieldStatement first,
+    YieldStatement second,
+    Block rootBlock,
+  ) {
+    AstNode? current = first.parent;
+    while (current != null && current != rootBlock) {
+      if (current is Block &&
+          !_isDescendantOf(second, current) &&
+          _blockEndsWithTerminator(current)) {
+        return true;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
+  bool _blockEndsWithTerminator(Block block) {
+    if (block.statements.isEmpty) return false;
+    final last = block.statements.last;
+    if (last is ReturnStatement) return true;
+    if (last is ExpressionStatement && last.expression is ThrowExpression) {
+      return true;
+    }
+    return false;
+  }
+
+  List<AstNode> _ancestorsUpTo(AstNode node, AstNode stop) {
+    final result = <AstNode>[];
+    AstNode? current = node.parent;
+    while (current != null && current != stop) {
+      result.add(current);
+      current = current.parent;
+    }
+    return result;
+  }
+
+  bool _isDescendantOf(AstNode node, AstNode ancestor) {
+    AstNode? current = node;
+    while (current != null) {
+      if (current == ancestor) return true;
+      current = current.parent;
+    }
+    return false;
+  }
+
+  SwitchMember? _enclosingSwitchMember(AstNode node, SwitchStatement sw) {
+    AstNode? current = node;
+    while (current != null && current != sw) {
+      if (current is SwitchMember && current.parent == sw) return current;
+      current = current.parent;
+    }
+    return null;
   }
 }
 
 class _BuildYieldCollector extends RecursiveAstVisitor<void> {
   final List<YieldStatement> buildYields = [];
+  final List<YieldStatement> buildsInLoops = [];
   bool hasOtherYieldStar = false;
+  int _loopDepth = 0;
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
@@ -106,11 +220,34 @@ class _BuildYieldCollector extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitForStatement(ForStatement node) {
+    _loopDepth++;
+    super.visitForStatement(node);
+    _loopDepth--;
+  }
+
+  @override
+  void visitWhileStatement(WhileStatement node) {
+    _loopDepth++;
+    super.visitWhileStatement(node);
+    _loopDepth--;
+  }
+
+  @override
+  void visitDoStatement(DoStatement node) {
+    _loopDepth++;
+    super.visitDoStatement(node);
+    _loopDepth--;
+  }
+
+  @override
   void visitYieldStatement(YieldStatement node) {
     if (isYieldBuildStatement(node)) {
       buildYields.add(node);
+      if (_loopDepth > 0) {
+        buildsInLoops.add(node);
+      }
     } else if (node.star != null && !isYieldProvideStatement(node)) {
-      // Delegating to a custom `yield*` helper might yield `build(...)`.
       hasOtherYieldStar = true;
     }
     super.visitYieldStatement(node);

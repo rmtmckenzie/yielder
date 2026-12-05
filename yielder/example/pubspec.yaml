@@ -3,7 +3,7 @@ description: "Interactive examples demonstrating all yielder usage patterns."
 publish_to: none
 
 environment:
-  sdk: ^3.6.0
+  sdk: ^3.10.0
   flutter: ">=3.22.0"
 
 resolution: workspace

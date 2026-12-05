@@ -85,5 +85,82 @@ class MyWidget extends YieldWidget<MyWidget> {
         ),
       );
     });
+
+    test('allows AnimationController with external TickerProvider (#21)', () async {
+      await harness.assertNoDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget(this.externalVsync);
+  final TickerProvider externalVsync;
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    final controller = AnimationController(vsync: externalVsync);
+    yield onDispose(controller.dispose);
+    yield* build((context, props) => const SizedBox.shrink());
+  }
+}
+''',
+      );
+    });
+
+    test('quick fix uses full generic type argument for generic YieldWidget<Foo<T>> (#16)', () async {
+      const input = r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class GenericWidget<T> extends YieldWidget<GenericWidget<T>> {
+  const GenericWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    final controller = AnimationController(vsync: context);
+    yield onDispose(controller.dispose);
+    yield* build((context, props) => const SizedBox.shrink());
+  }
+}
+''';
+
+      final fixed = await harness.applyFixForFirstDiagnostic(
+        input,
+        AddTickerMixinFix.new,
+      );
+
+      expect(
+        fixed,
+        contains(
+          'class GenericWidget<T> extends YieldWidget<GenericWidget<T>> '
+          'with YieldTickerMixin<GenericWidget<T>> {',
+        ),
+      );
+    });
+
+    test('flags plain YieldBuilder using AnimationController and quick-fixes to YieldBuilder.ticker (#7)', () async {
+      const input = r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+Widget make() {
+  return YieldBuilder(
+    setup: (context, setState) sync* {
+      final controller = AnimationController(vsync: context.vsync);
+      yield onDispose(controller.dispose);
+      yield* render((_) => const SizedBox.shrink());
+    },
+  );
+}
+''';
+
+      await harness.assertDiagnostics(input, [harness.lint(182, 41)]);
+
+      final fixed = await harness.applyFixForFirstDiagnostic(
+        input,
+        AddTickerMixinFix.new,
+      );
+      expect(fixed, contains('return YieldBuilder.ticker('));
+    });
   });
 }

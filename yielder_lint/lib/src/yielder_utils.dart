@@ -8,11 +8,13 @@ final class DisposableInfo {
     required this.typeName,
     required this.disposeMethod,
     this.isYieldState = false,
+    this.isOverlayEntry = false,
   });
 
   final String typeName;
   final String disposeMethod;
   final bool isYieldState;
+  final bool isOverlayEntry;
 }
 
 /// Which kind of `yielder` setup generator a function body belongs to.
@@ -72,7 +74,8 @@ SetupKind? classifySetupMethod(MethodDeclaration node) {
   return null;
 }
 
-/// Returns `true` if [node] is the `setup:` callback argument of `YieldBuilder`.
+/// Returns `true` if [node] is the `setup:` callback argument of `YieldBuilder`
+/// (including `YieldBuilder.ticker`).
 bool isYieldBuilderSetup(FunctionExpression node) {
   final parent = node.parent;
   if (parent is! NamedArgument) return false;
@@ -86,6 +89,37 @@ bool isYieldBuilderSetup(FunctionExpression node) {
   final type = creation.staticType;
   if (type is! InterfaceType) return false;
   return hasSupertype(type.element, 'YieldBuilder', uriPredicate: isYielderUri);
+}
+
+/// Returns `true` if [node] is the `setup:` callback argument of a plain
+/// `YieldBuilder(...)` (excluding `YieldBuilder.ticker(...)`).
+bool isNonTickerYieldBuilderSetup(FunctionExpression node) {
+  if (!isYieldBuilderSetup(node)) return false;
+  final creation = node.parent!.parent!.parent as InstanceCreationExpression;
+  return creation.constructorName.name?.name != 'ticker';
+}
+
+/// Returns `true` if [node] is the factory callback passed to `Provide.create`
+/// (including dot-shorthand `.create(...)`).
+bool isProvideCreateCallback(FunctionExpression node) {
+  final argList = node.parent;
+  if (argList is! ArgumentList) return false;
+  final invocation = argList.parent;
+
+  Element? element;
+  if (invocation is MethodInvocation) {
+    element = invocation.methodName.element;
+  } else if (invocation is DotShorthandInvocation) {
+    element = invocation.memberName.element;
+  }
+
+  if (element is MethodElement &&
+      element.name == 'create' &&
+      isYielderUri(element.library.uri)) {
+    final enclosing = element.enclosingElement;
+    return enclosing is InterfaceElement && enclosing.name == 'Provide';
+  }
+  return false;
 }
 
 /// Returns `true` if [element] is a top-level directive function or
@@ -110,6 +144,15 @@ bool isYieldBuildStatement(YieldStatement node) {
   final element = expr.methodName.element;
   return isYielderDirective(element, 'build') ||
       isYielderDirective(element, 'render');
+}
+
+/// Returns `true` if [node] is specifically a `yield* build(...)` statement
+/// (not `yield* render(...)`).
+bool isYieldWidgetBuildStatement(YieldStatement node) {
+  if (node.star == null) return false;
+  final expr = node.expression;
+  if (expr is! MethodInvocation) return false;
+  return isYielderDirective(expr.methodName.element, 'build');
 }
 
 /// Returns `true` if [node] is a `yield onDispose(...)` statement.
@@ -152,6 +195,15 @@ DisposableInfo? classifyDisposableType(DartType? type) {
     );
   }
 
+  // AnimationController extends Animation<double> (not ChangeNotifier).
+  if (hasSupertype(
+    element,
+    'AnimationController',
+    uriPredicate: isFlutterUri,
+  )) {
+    return DisposableInfo(typeName: displayName, disposeMethod: 'dispose');
+  }
+
   // All Flutter controllers, FocusNode, ValueNotifier, etc. extend ChangeNotifier.
   if (hasSupertype(element, 'ChangeNotifier', uriPredicate: isFlutterUri)) {
     return DisposableInfo(
@@ -165,7 +217,11 @@ DisposableInfo? classifyDisposableType(DartType? type) {
     return DisposableInfo(typeName: displayName, disposeMethod: 'dispose');
   }
   if (hasSupertype(element, 'OverlayEntry', uriPredicate: isFlutterUri)) {
-    return DisposableInfo(typeName: displayName, disposeMethod: 'remove');
+    return DisposableInfo(
+      typeName: displayName,
+      disposeMethod: 'dispose',
+      isOverlayEntry: true,
+    );
   }
   if (hasSupertype(
     element,
@@ -212,10 +268,6 @@ bool isFreshResourceAllocation(Expression? initializer) {
   }
   if (initializer is MethodInvocation) {
     final name = initializer.methodName.name;
-    // Common factory / subscription-creating methods:
-    // - stream.listen(...)
-    // - vsync.createTicker(...)
-    // - Timer.periodic(...) (parsed as InstanceCreationExpression or MethodInvocation)
     if (name == 'listen' || name == 'createTicker' || name == 'periodic') {
       return true;
     }

@@ -327,20 +327,30 @@ void main() {
       expect(cleanedUp, isTrue);
     });
 
-    testWidgets('disposer throwing during unmount still runs remaining disposers', (tester) async {
+    testWidgets('disposer throwing during unmount still runs remaining disposers and sibling unmounts', (tester) async {
       final log = <String>[];
 
       await tester.pumpWidget(
         _wrap(
-          YieldBuilder(
-            setup: (context, setState) sync* {
-              yield onDispose(() => log.add('first'));
-              yield onDispose(() {
-                log.add('throwing');
-                throw StateError('dispose boom');
-              });
-              yield* render((context) => const SizedBox.shrink());
-            },
+          Column(
+            children: [
+              YieldBuilder(
+                setup: (context, setState) sync* {
+                  yield onDispose(() => log.add('first'));
+                  yield onDispose(() {
+                    log.add('throwing');
+                    throw StateError('dispose boom');
+                  });
+                  yield* render((context) => const SizedBox.shrink());
+                },
+              ),
+              YieldBuilder(
+                setup: (context, setState) sync* {
+                  yield onDispose(() => log.add('sibling'));
+                  yield* render((context) => const SizedBox.shrink());
+                },
+              ),
+            ],
           ),
         ),
       );
@@ -348,7 +358,93 @@ void main() {
       await tester.pumpWidget(_wrap(const SizedBox.shrink()));
 
       expect(tester.takeException(), isA<StateError>());
-      expect(log, ['throwing', 'first']);
+      expect(log, containsAllInOrder(['throwing', 'first']));
+      expect(log, contains('sibling'));
+    });
+
+    testWidgets('calling parent setState synchronously during child onDispose throws locked-tree FlutterError', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          YieldBuilder(
+            setup: (context, setState) sync* {
+              var showChild = true;
+              yield* render((context) {
+                return Column(
+                  children: [
+                    GestureDetector(
+                      onTap: () => setState(() => showChild = false),
+                      child: const Text('hide'),
+                    ),
+                    if (showChild)
+                      YieldBuilder(
+                        setup: (childContext, childSetState) sync* {
+                          yield onDispose(() => setState());
+                          yield* render((_) => const Text('child'));
+                        },
+                      ),
+                  ],
+                );
+              });
+            },
+          ),
+        ),
+      );
+
+      expect(find.text('child'), findsOneWidget);
+
+      await tester.tap(find.text('hide'));
+      await tester.pump();
+
+      final exception = tester.takeException();
+      expect(exception, isA<FlutterError>());
+      expect(exception.toString(), contains('locked'));
+    });
+
+    testWidgets('watch yielded before onDispose(controller.dispose) unmounts cleanly', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          YieldBuilder(
+            setup: (context, setState) sync* {
+              final controller = TextEditingController(text: 'hi');
+              // Intentionally yield watch BEFORE onDispose(controller.dispose).
+              yield watch(controller);
+              yield onDispose(controller.dispose);
+              yield* render((_) => Text(controller.text));
+            },
+          ),
+        ),
+      );
+
+      expect(find.text('hi'), findsOneWidget);
+
+      await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('element recovers cleanly on rebuild after setup() throws', (tester) async {
+      var shouldThrow = true;
+
+      Widget buildTree() {
+        return _wrap(
+          YieldBuilder(
+            key: const ValueKey('recoverable'),
+            setup: (context, setState) sync* {
+              if (shouldThrow) {
+                throw StateError('transient setup error');
+              }
+              yield* render((_) => const Text('recovered'));
+            },
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildTree());
+      expect(tester.takeException(), isA<StateError>());
+
+      shouldThrow = false;
+      await tester.pumpWidget(buildTree());
+      expect(tester.takeException(), isNull);
+      expect(find.text('recovered'), findsOneWidget);
     });
   });
 
@@ -484,14 +580,109 @@ void main() {
   });
 
   group('Directive validation assertions', () {
-    testWidgets('omitting yield* build(...) triggers assertion error', (tester) async {
+    testWidgets('omitting yield* build(...) throws FlutterError', (tester) async {
       await tester.pumpWidget(_wrap(const _NoBuildWidget()));
-      expect(tester.takeException(), isA<AssertionError>());
+      expect(tester.takeException(), isA<FlutterError>());
     });
 
     testWidgets('yielding build(...) twice triggers assertion error', (tester) async {
       await tester.pumpWidget(_wrap(const _DoubleBuildWidget()));
       expect(tester.takeException(), isA<AssertionError>());
+    });
+
+    testWidgets('AsyncSlot.run called in descendant setup while ancestor watches does not throw', (tester) async {
+      final completer = Completer<String>();
+
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [
+              Provide.create<AsyncSlot<String>>((_) => AsyncSlot<String>()),
+            ],
+            child: YieldBuilder(
+              setup: (context, setState) sync* {
+                final slot = context.read<AsyncSlot<String>>();
+                yield watch(slot);
+                yield* render((context) {
+                  return Column(
+                    children: [
+                      Text(switch (slot.state) {
+                        AsyncLoading() => 'loading',
+                        AsyncData(:final value) => value,
+                        AsyncError() => 'error',
+                      }),
+                      YieldBuilder(
+                        setup: (childCtx, _) sync* {
+                          childCtx
+                              .read<AsyncSlot<String>>()
+                              .run(() => completer.future);
+                          yield* render((_) => const SizedBox.shrink());
+                        },
+                      ),
+                    ],
+                  );
+                });
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('loading'), findsOneWidget);
+
+      completer.complete('loaded');
+      await tester.pumpAndSettle();
+      expect(find.text('loaded'), findsOneWidget);
+    });
+
+    testWidgets('pre-populated AsyncSlot refreshed in descendant setup during startup build does not throw (#3)', (tester) async {
+      final slot = AsyncSlot<String>();
+      await slot.run(() async => 'initial');
+      final refreshCompleter = Completer<String>();
+
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [Provide.value<AsyncSlot<String>>(slot)],
+            child: YieldBuilder(
+              setup: (context, setState) sync* {
+                final s = context.read<AsyncSlot<String>>();
+                yield watch(s);
+                yield* render((context) {
+                  return Column(
+                    children: [
+                      Text(switch (s.state) {
+                        AsyncLoading(:final previous) => 'refresh:$previous',
+                        AsyncData(:final value) => 'data:$value',
+                        AsyncError() => 'err',
+                      }),
+                      YieldBuilder(
+                        setup: (childCtx, _) sync* {
+                          childCtx
+                              .read<AsyncSlot<String>>()
+                              .run(() => refreshCompleter.future);
+                          yield* render((_) => const SizedBox.shrink());
+                        },
+                      ),
+                    ],
+                  );
+                });
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      await tester.pump();
+      expect(find.text('refresh:initial'), findsOneWidget);
+
+      refreshCompleter.complete('updated');
+      await tester.pumpAndSettle();
+      expect(find.text('data:updated'), findsOneWidget);
+
+      slot.dispose();
     });
   });
 }

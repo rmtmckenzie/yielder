@@ -3,15 +3,16 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
 import '../yielder_utils.dart';
 
 /// Reports calling `InheritedWidget` lookup methods (`Theme.of(context)`,
-/// `MediaQuery.of(context)`, `MediaQuery.sizeOf(context)`,
+/// `MediaQuery.of(context)`, `MediaQuery.sizeOf(context)`, custom `X.of(ctx)`,
 /// `context.dependOnInheritedWidgetOfExactType()`, etc.) directly inside
-/// `setup()` outside `yield* build(...)`.
+/// `setup()` or `Provide.create(...)` outside `yield* build(...)`.
 class AvoidInheritedLookupInSetupRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'yielder_avoid_inherited_lookup_in_setup',
@@ -55,13 +56,16 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
-    if (!isYieldBuilderSetup(node)) return;
+    if (!isYieldBuilderSetup(node) && !isProvideCreateCallback(node)) return;
     _checkBody(node.body);
   }
 
   void _checkBody(FunctionBody body) {
-    if (body is! BlockFunctionBody) return;
-    body.block.accept(_LookupVisitor(rule));
+    if (body is BlockFunctionBody) {
+      body.block.accept(_LookupVisitor(rule));
+    } else if (body is ExpressionFunctionBody) {
+      body.expression.accept(_LookupVisitor(rule));
+    }
   }
 }
 
@@ -75,18 +79,15 @@ class _LookupVisitor extends RecursiveAstVisitor<void> {
     'dependOnInheritedElement',
   };
 
-  static const _inheritedLookupTargets = <String>{
-    'Theme',
-    'MediaQuery',
-    'DefaultTextStyle',
-    'Directionality',
-    'Localizations',
+  /// Flutter `*.of(context)` APIs that use `findAncestorStateOfType` (non-
+  /// listening) instead of `dependOnInheritedWidgetOfExactType`, so they are
+  /// safe during `setup()`.
+  static const _safeFindBasedTargets = <String>{
     'Navigator',
     'Scaffold',
-    'ScaffoldMessenger',
-    'FocusScope',
-    'TickerMode',
-    'CupertinoTheme',
+    'Overlay',
+    'AnimatedList',
+    'SliverAnimatedList',
   };
 
   @override
@@ -114,16 +115,30 @@ class _LookupVisitor extends RecursiveAstVisitor<void> {
       }
     }
 
-    // Case 2: Theme.of(context), MediaQuery.sizeOf(context), etc.
-    if (target is SimpleIdentifier &&
-        _inheritedLookupTargets.contains(target.name) &&
+    // Case 2: Any static `X.of(context)`, `X.maybeOf(context)`, `X.*Of(context)`
+    // (including prefixed imports like `m.Theme.of(context)`), excluding known
+    // `findAncestorStateOfType`-based APIs.
+    final targetName = _staticClassTargetName(target);
+    if (targetName != null &&
+        !_safeFindBasedTargets.contains(targetName) &&
         _isOfLookupMethod(methodName) &&
         _takesBuildContextArgument(node.argumentList)) {
-      rule.reportAtNode(node, arguments: ['${target.name}.$methodName']);
+      rule.reportAtNode(node, arguments: ['$targetName.$methodName']);
       return;
     }
 
     super.visitMethodInvocation(node);
+  }
+
+  String? _staticClassTargetName(Expression? target) {
+    if (target is SimpleIdentifier && target.element is InterfaceElement) {
+      return target.name;
+    }
+    if (target is PrefixedIdentifier &&
+        target.identifier.element is InterfaceElement) {
+      return target.identifier.name;
+    }
+    return null;
   }
 
   bool _isOfLookupMethod(String name) =>

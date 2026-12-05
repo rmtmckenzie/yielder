@@ -8,10 +8,10 @@ import 'package:analyzer/error/error.dart';
 
 import '../yielder_utils.dart';
 
-/// Reports disposable resources (controllers, `ChangeNotifier`s,
-/// `StreamSubscription`s, `StreamController`s, `Timer`s, `Ticker`s,
-/// `OverlayEntry`s) allocated inside `setup()` without a matching `onDispose`
-/// (or `provide` for `YieldState`).
+/// Reports disposable resources (controllers, `AnimationController`s,
+/// `ChangeNotifier`s, `StreamSubscription`s, `StreamController`s, `Timer`s,
+/// `Ticker`s, `OverlayEntry`s) allocated inside `setup()` without a matching
+/// `onDispose` (or `provide` for `YieldState`).
 class UndisposedResourceRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'yielder_undisposed_resource',
@@ -65,7 +65,11 @@ class _Visitor extends SimpleAstVisitor<void> {
     body.block.accept(collector);
 
     for (final entry in collector.allocated) {
-      if (collector.handledElements.contains(entry.element)) continue;
+      if (collector.disposedElements.contains(entry.element)) continue;
+      if (entry.info.isYieldState &&
+          collector.providedElements.contains(entry.element)) {
+        continue;
+      }
       rule.reportAtToken(
         entry.declaration.name,
         arguments: [
@@ -92,7 +96,8 @@ final class _AllocatedResource {
 
 class _SetupResourceCollector extends RecursiveAstVisitor<void> {
   final List<_AllocatedResource> allocated = [];
-  final Set<Element> handledElements = {};
+  final Set<Element> disposedElements = {};
+  final Set<Element> providedElements = {};
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
@@ -123,14 +128,19 @@ class _SetupResourceCollector extends RecursiveAstVisitor<void> {
   @override
   void visitYieldStatement(YieldStatement node) {
     if (isYieldOnDisposeStatement(node) ||
-        isYieldProvideStatement(node) ||
-        node.star != null) {
-      // Any variable referenced inside `yield onDispose(...)`,
-      // `yield provide(...)`, or a custom `yield*` helper is treated as
-      // handled to avoid false positives.
+        (node.star != null && !isYieldBuildStatement(node))) {
+      // Variables referenced in `yield onDispose(...)` or a custom `yield*`
+      // helper (excluding `yield* build(...)` / `yield* render(...)`) are
+      // treated as disposed.
       final refCollector = _IdentifierElementCollector();
       node.expression.accept(refCollector);
-      handledElements.addAll(refCollector.elements);
+      disposedElements.addAll(refCollector.elements);
+    } else if (isYieldProvideStatement(node)) {
+      // `yield provide(x)` automatically disposes `x` only if `x` is a
+      // YieldState; non-YieldState disposables still need `onDispose`.
+      final refCollector = _IdentifierElementCollector();
+      node.expression.accept(refCollector);
+      providedElements.addAll(refCollector.elements);
     }
     super.visitYieldStatement(node);
   }

@@ -25,7 +25,7 @@ class UsePropsInBuildFix extends ResolvedCorrectionProducer {
 
   @override
   CorrectionApplicability get applicability =>
-      CorrectionApplicability.acrossSingleFile;
+      CorrectionApplicability.singleLocation;
 
   @override
   FixKind get fixKind => _fixKind;

@@ -7,8 +7,8 @@ import '../demo_widgets.dart';
 
 /// Demonstrates:
 /// - Parent prop updates via `props` in `build` and `onUpdate`
-/// - Deterministic LIFO cleanup via `onDispose` (timers, controllers)
-/// - Reading inherited dependencies (`MediaQuery.of`) safely inside `build`
+/// - Deterministic LIFO cleanup via `onDispose` (timers)
+/// - Reading inherited dependencies (`MediaQuery.sizeOf`) safely inside `build`
 class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
   const PropsAndLifecycleExample({super.key});
 
@@ -58,6 +58,10 @@ class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
                   _LiveTickerCard(
                     onDisposed: (entry) {
                       disposalLog.add(entry);
+                      // Child onDispose callbacks run during finalizeTree()
+                      // while the widget tree is locked, so parent UI updates
+                      // triggered from disposal must be deferred to the next
+                      // frame.
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         setState();
                       });
@@ -143,11 +147,14 @@ class _LiveTickerCard extends YieldWidget<_LiveTickerCard> {
     });
 
     // Registered first, runs second (LIFO).
-    yield onDispose(() => onDisposed('first'));
+    // Read the latest widget via `context.widget` instead of capturing `this`.
+    yield onDispose(() {
+      (context.widget as _LiveTickerCard).onDisposed('first');
+    });
     // Registered second, runs first (LIFO).
     yield onDispose(() {
       timer.cancel();
-      onDisposed('timer_canceled');
+      (context.widget as _LiveTickerCard).onDisposed('timer_canceled');
     });
 
     yield* build((context, props) {

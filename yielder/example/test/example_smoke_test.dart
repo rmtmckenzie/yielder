@@ -34,14 +34,20 @@ void main() {
     // 3. Scope & State
     await tester.tap(find.text('Scope & State'));
     await tester.pump();
-    expect(find.text('Items in cart: 1'), findsOneWidget);
+    expect(find.text('Items in cart: 1'), findsNWidgets(2));
     expect(find.textContaining('Outer scope: Standard'), findsOneWidget);
     expect(find.textContaining('Nested VIP scope: VIP'), findsOneWidget);
+    expect(find.textContaining('Widget-scoped: VIP'), findsOneWidget);
 
-    await tester.tap(find.text('+'));
+    await tester.tap(find.text('+').first);
     await tester.pump();
     expect(find.text('Items in cart: 2'), findsOneWidget);
-    expect(find.textContaining('listen() updates: 1'), findsOneWidget);
+    expect(find.textContaining('listen() updates: 1 (USD / en_US'), findsOneWidget);
+
+    await tester.tap(find.text('Switch Currency (USD)'));
+    await tester.pump();
+    expect(find.textContaining('(EUR / en_US'), findsOneWidget);
+    expect(find.textContaining('Outer scope: Standard'), findsOneWidget);
 
     // 4. AsyncSlot
     await tester.tap(find.text('AsyncSlot'));
@@ -54,8 +60,12 @@ void main() {
     await tester.tap(find.text('Animation'));
     await tester.pump();
     expect(find.text('Progress: 0%'), findsOneWidget);
+    expect(find.text('Inline animation: 0%'), findsOneWidget);
     await tester.tap(find.text('Forward'));
     await tester.pumpAndSettle();
     expect(find.text('Progress: 100%'), findsOneWidget);
+    await tester.tap(find.text('Play'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inline animation: 100%'), findsOneWidget);
   });
 }

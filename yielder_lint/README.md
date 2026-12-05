@@ -21,6 +21,8 @@ plugins:
 | `yielder_avoid_watch_in_yield_state` | — | Flags `yield watch(...)` inside `YieldState.setup()`, where `yield listen(...)` is almost always intended instead. |
 | `yielder_missing_ticker_mixin` | Adds `with YieldTickerMixin<W>` | Flags creating an `AnimationController` inside a `YieldWidget` that does not mix in `YieldTickerMixin`. |
 | `yielder_prefer_props_in_build` | Replaces with `props.<member>` (or `${props.<member>}`) | Flags accessing widget fields/methods via `this` inside `yield* build(...)`, which captures the initial widget instance instead of the latest `props`. |
+| `yielder_invalid_set_state` | — | Flags calling `setState()` synchronously inside `build()`/`render()`, `onDispose()`, or at the top level of `setup()`. |
+| `yielder_avoid_outer_capture_in_yield_builder` | — | Flags capturing non-const outer variables or widget fields inside `YieldBuilder.setup()`, which freeze across parent rebuilds. |
 
 ## Running Tests
 

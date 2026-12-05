@@ -162,7 +162,7 @@ void main() {
         _wrap(
           YieldScope(
             providers: [
-              Provide<_CartState>((_) {
+              Provide.create<_CartState>((_) {
                 cartRef = _CartState(
                   events: streamController.stream,
                   disposalLog: disposalLog,
@@ -223,7 +223,7 @@ void main() {
         _wrap(
           YieldScope(
             providers: [
-              Provide<_ApiClient>((_) => _RealApiClient()),
+              Provide.create<_ApiClient>((_) => _RealApiClient()),
             ],
             child: Column(
               children: [
@@ -235,7 +235,7 @@ void main() {
                 ),
                 YieldScope(
                   providers: [
-                    Provide<_ApiClient>((_) => _MockApiClient()),
+                    Provide.create<_ApiClient>((_) => _MockApiClient()),
                   ],
                   child: Builder(
                     builder: (context) {
@@ -261,11 +261,11 @@ void main() {
         _wrap(
           YieldScope(
             providers: [
-              Provide<_ApiClient>((_) => _RealApiClient()),
+              Provide.create<_ApiClient>((_) => _RealApiClient()),
             ],
             child: YieldScope(
-              providers: const [
-                Provide<String>.value('child-config'),
+              providers: [
+                Provide.value<String>('child-config'),
               ],
               child: Builder(
                 builder: (context) {
@@ -282,6 +282,113 @@ void main() {
       expect(find.text('real:child-config'), findsOneWidget);
     });
 
+    testWidgets('read and maybeRead resolve providers across 3 nested YieldScopes', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [
+              Provide.create<_ApiClient>((_) => _RealApiClient()),
+            ],
+            child: YieldScope(
+              providers: [
+                Provide.value<int>(7),
+              ],
+              child: YieldScope(
+                providers: [
+                  Provide.value<String>('inner'),
+                ],
+                child: Builder(
+                  builder: (context) {
+                    final api = context.maybeRead<_ApiClient>()?.name;
+                    final numVal = context.maybeRead<int>();
+                    final label = context.read<String>();
+                    return Text('$api:$numVal:$label');
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('real:7:inner'), findsOneWidget);
+    });
+
+    testWidgets('GlobalKey-reparented nested YieldScope re-merges new parent providers on activate', (tester) async {
+      final nestedKey = GlobalKey();
+      var innerCreates = 0;
+
+      Widget buildNested() {
+        return YieldScope(
+          key: nestedKey,
+          providers: [
+            Provide.create<int>((_) {
+              innerCreates++;
+              return 99;
+            }),
+          ],
+          child: Builder(
+            builder: (context) {
+              final api = context.read<_ApiClient>().name;
+              final local = context.read<int>();
+              return Text('$api:$local');
+            },
+          ),
+        );
+      }
+
+      // Mount nested scope under RealApiClient.
+      await tester.pumpWidget(
+        _wrap(
+          Column(
+            children: [
+              YieldScope(
+                providers: [
+                  Provide.create<_ApiClient>((_) => _RealApiClient()),
+                ],
+                child: buildNested(),
+              ),
+              YieldScope(
+                providers: [
+                  Provide.create<_ApiClient>((_) => _MockApiClient()),
+                ],
+                child: const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.text('real:99'), findsOneWidget);
+      expect(innerCreates, 1);
+
+      // Reparent nested scope under MockApiClient via GlobalKey.
+      await tester.pumpWidget(
+        _wrap(
+          Column(
+            children: [
+              YieldScope(
+                providers: [
+                  Provide.create<_ApiClient>((_) => _RealApiClient()),
+                ],
+                child: const SizedBox.shrink(),
+              ),
+              YieldScope(
+                providers: [
+                  Provide.create<_ApiClient>((_) => _MockApiClient()),
+                ],
+                child: buildNested(),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.text('mock:99'), findsOneWidget);
+      // Confirm the nested scope was reparented (not re-created).
+      expect(innerCreates, 1);
+    });
+
     testWidgets('Provide.value does not run setup or dispose on unmount', (tester) async {
       final streamController = StreamController<int>.broadcast();
       final disposalLog = <String>[];
@@ -294,7 +401,7 @@ void main() {
         _wrap(
           YieldScope(
             providers: [
-              Provide<_CartState>.value(externalCart),
+              Provide.value<_CartState>(externalCart),
             ],
             child: Builder(
               builder: (context) => Text('${context.read<_CartState>().items}'),
@@ -322,14 +429,14 @@ void main() {
         _wrap(
           YieldScope(
             providers: [
-              Provide<_CartState>((_) {
+              Provide.create<_CartState>((_) {
                 cartRef = _CartState(
                   events: streamController.stream,
                   disposalLog: <String>[],
                 );
                 return cartRef;
               }),
-              Provide<_CheckoutState>((_) => _CheckoutState()),
+              Provide.create<_CheckoutState>((_) => _CheckoutState()),
             ],
             child: Builder(
               builder: (context) {
@@ -425,7 +532,7 @@ void main() {
         _wrap(
           YieldScope(
             providers: [
-              Provide<_SimpleState>((_) {
+              Provide.create<_SimpleState>((_) {
                 createCalls++;
                 return _SimpleState();
               }),
@@ -444,7 +551,7 @@ void main() {
         _wrap(
           YieldScope(
             providers: [
-              Provide<_SimpleState>((_) {
+              Provide.create<_SimpleState>((_) {
                 createCalls++;
                 return _SimpleState();
               }),
@@ -458,6 +565,155 @@ void main() {
 
       expect(find.text('v2:42'), findsOneWidget);
       expect(createCalls, 1);
+    });
+
+    testWidgets('tagged providers allow multiple instances of the same type in one scope', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [
+              Provide.create<_ApiClient>((_) => _RealApiClient(), tag: 'prod'),
+              Provide.create<_ApiClient>((_) => _MockApiClient(), tag: 'mock'),
+              Provide.value<String>('untagged'),
+              Provide.value<String>('tagged-v', tag: 'special'),
+            ],
+            child: Builder(
+              builder: (context) {
+                final prod = context.read<_ApiClient>(tag: 'prod').name;
+                final mock = context.read<_ApiClient>(tag: 'mock').name;
+                final missing = context.maybeRead<_ApiClient>(tag: 'unknown');
+                final plain = context.read<String>();
+                final tagged = context.read<String>(tag: 'special');
+                return Text('$prod:$mock:$missing:$plain:$tagged');
+              },
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('real:mock:null:untagged:tagged-v'), findsOneWidget);
+    });
+
+    testWidgets('updating Provide.value on parent rebuild updates value for subsequent reads', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [
+              Provide.value<String>('first'),
+            ],
+            child: Builder(
+              builder: (context) => Text(context.read<String>()),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('first'), findsOneWidget);
+
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [
+              Provide.value<String>('second'),
+            ],
+            child: Builder(
+              builder: (context) => Text(context.read<String>()),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('second'), findsOneWidget);
+    });
+
+    testWidgets('duplicate provider for same (type, tag) triggers debug assertion', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [
+              Provide.value<String>('a'),
+              Provide.value<String>('b'),
+            ],
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isA<AssertionError>());
+    });
+
+    testWidgets('cached YieldScope instance reparented via GlobalKey updates parent chain (#1)', (tester) async {
+      late BuildContext innerContext;
+      final cachedNested = YieldScope(
+        key: GlobalKey(),
+        providers: [
+          Provide.value<int>(7),
+        ],
+        child: Builder(
+          builder: (context) {
+            innerContext = context;
+            return Text(context.read<_ApiClient>().name);
+          },
+        ),
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          Column(
+            children: [
+              YieldScope(
+                providers: [Provide.create<_ApiClient>((_) => _RealApiClient())],
+                child: cachedNested,
+              ),
+              YieldScope(
+                providers: [Provide.create<_ApiClient>((_) => _MockApiClient())],
+                child: const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(innerContext.read<_ApiClient>().name, 'real');
+
+      await tester.pumpWidget(
+        _wrap(
+          Column(
+            children: [
+              YieldScope(
+                providers: [Provide.create<_ApiClient>((_) => _RealApiClient())],
+                child: const SizedBox.shrink(),
+              ),
+              YieldScope(
+                providers: [Provide.create<_ApiClient>((_) => _MockApiClient())],
+                child: cachedNested,
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(innerContext.read<_ApiClient>().name, 'mock');
+    });
+
+    testWidgets('adding an unknown Provide.value key on YieldScope rebuild triggers assertion (#2)', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          const YieldScope(
+            providers: [],
+            child: SizedBox.shrink(),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [Provide.value<String>('added-later')],
+            child: const SizedBox.shrink(),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isA<AssertionError>());
     });
   });
 }

@@ -3,26 +3,31 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
 import '../yielder_utils.dart';
 
-/// Reports creating an `AnimationController` inside a `YieldWidget` that does
-/// not mix in `YieldTickerMixin`.
+/// Reports creating an `AnimationController` using `context` / `context.vsync` /
+/// `vsyncOf(context)` inside a `YieldWidget` that does not mix in
+/// `YieldTickerMixin`, or inside a plain `YieldBuilder(...)` instead of
+/// `YieldBuilder.ticker(...)`.
 class MissingTickerMixinRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'yielder_missing_ticker_mixin',
-    "'{0}' creates an AnimationController but does not mix in YieldTickerMixin.",
-    correctionMessage: "Add 'with YieldTickerMixin<{0}>' to '{0}'.",
+    "'{0}' creates an AnimationController using this widget's context but does "
+        'not provide a TickerProvider.',
+    correctionMessage:
+        "Add 'with YieldTickerMixin<{0}>' or use 'YieldBuilder.ticker'.",
   );
 
   MissingTickerMixinRule()
       : super(
           name: 'yielder_missing_ticker_mixin',
           description:
-              'Require YieldTickerMixin on YieldWidgets that create '
-              'AnimationControllers.',
+              'Require YieldTickerMixin (or YieldBuilder.ticker) when creating '
+              'AnimationControllers with the widget context.',
         );
 
   @override
@@ -33,7 +38,9 @@ class MissingTickerMixinRule extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    registry.addMethodDeclaration(this, _Visitor(this));
+    final visitor = _Visitor(this);
+    registry.addMethodDeclaration(this, visitor);
+    registry.addFunctionExpression(this, visitor);
   }
 }
 
@@ -57,10 +64,12 @@ class _Visitor extends SimpleAstVisitor<void> {
       return;
     }
 
+    final contextParam =
+        node.parameters?.parameters.firstOrNull?.declaredFragment?.element;
     final body = node.body;
     if (body is! BlockFunctionBody) return;
 
-    final finder = _AnimationControllerFinder();
+    final finder = _AnimationControllerFinder(contextParam);
     body.block.accept(finder);
     for (final creation in finder.creations) {
       rule.reportAtNode(
@@ -69,9 +78,27 @@ class _Visitor extends SimpleAstVisitor<void> {
       );
     }
   }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    if (!isNonTickerYieldBuilderSetup(node)) return;
+    final contextParam =
+        node.parameters?.parameters.firstOrNull?.declaredFragment?.element;
+    final body = node.body;
+    if (body is! BlockFunctionBody) return;
+
+    final finder = _AnimationControllerFinder(contextParam);
+    body.block.accept(finder);
+    for (final creation in finder.creations) {
+      rule.reportAtNode(creation, arguments: ['YieldBuilder']);
+    }
+  }
 }
 
 class _AnimationControllerFinder extends RecursiveAstVisitor<void> {
+  _AnimationControllerFinder(this.contextParam);
+
+  final Element? contextParam;
   final List<InstanceCreationExpression> creations = [];
 
   @override
@@ -82,9 +109,54 @@ class _AnimationControllerFinder extends RecursiveAstVisitor<void> {
           type.element,
           'AnimationController',
           uriPredicate: isFlutterUri,
-        )) {
+        ) &&
+        _usesWidgetContextVsync(node)) {
       creations.add(node);
     }
     super.visitInstanceCreationExpression(node);
+  }
+
+  bool _usesWidgetContextVsync(InstanceCreationExpression node) {
+    Expression? vsyncExpr;
+    for (final arg in node.argumentList.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == 'vsync') {
+        vsyncExpr = arg.argumentExpression;
+        break;
+      }
+    }
+    if (vsyncExpr == null) return true;
+
+    if (vsyncExpr is AsExpression) {
+      vsyncExpr = vsyncExpr.expression;
+    }
+
+    // `vsync: context.vsync`
+    if (vsyncExpr is PrefixedIdentifier &&
+        vsyncExpr.identifier.name == 'vsync') {
+      return true;
+    }
+    if (vsyncExpr is PropertyAccess && vsyncExpr.propertyName.name == 'vsync') {
+      return true;
+    }
+
+    // `vsync: context`
+    if (vsyncExpr is SimpleIdentifier) {
+      if (contextParam != null && vsyncExpr.element == contextParam) {
+        return true;
+      }
+      final t = vsyncExpr.staticType;
+      if (t is InterfaceType &&
+          hasSupertype(t.element, 'BuildContext', uriPredicate: isFlutterUri)) {
+        return true;
+      }
+      return false;
+    }
+
+    // `vsync: vsyncOf(context)`
+    if (vsyncExpr is MethodInvocation && vsyncExpr.methodName.name == 'vsyncOf') {
+      return true;
+    }
+
+    return false;
   }
 }

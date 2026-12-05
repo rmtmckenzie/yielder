@@ -90,5 +90,74 @@ class MyState extends YieldState {
 ''',
       );
     });
+
+    test('allows mutually exclusive if/else build branches (#9)', () async {
+      await harness.assertNoDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget(this.compact);
+  final bool compact;
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    if (compact) {
+      yield* build((context, props) => const SizedBox.shrink());
+    } else {
+      yield* build((context, props) => const SizedBox());
+    }
+  }
+}
+''',
+      );
+    });
+
+    test('flags build inside a loop (#9)', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    for (var i = 0; i < 2; i++) {
+      yield* build((context, props) => const SizedBox.shrink());
+    }
+  }
+}
+''',
+        [
+          error(MissingOrDuplicateBuildRule.duplicateBuildCode, 281, 58),
+        ],
+      );
+    });
+
+    test('allows early-return branch before fallback build (#10)', () async {
+      await harness.assertNoDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget(this.compact);
+  final bool compact;
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    if (compact) {
+      yield* build((context, props) => const SizedBox.shrink());
+      return;
+    }
+    yield* build((context, props) => const SizedBox());
+  }
+}
+''',
+      );
+    });
   });
 }

@@ -12,8 +12,8 @@ Generator-driven state and UI library for Flutter.
 
 ## Requirements
 
-- Dart `^3.4.0`
-- Flutter `>=3.22.0`
+- Dart `^3.6.0`
+- Flutter `>=3.35.0`
 
 ## Usage
 
@@ -52,7 +52,7 @@ class CartState extends YieldState {
 
 final tree = YieldScope(
   providers: [
-    Provide<CartState>((_) => CartState()),
+    Provide.create((_) => CartState()), // or dot-shorthand: .create((_) => CartState())
   ],
   child: const CartView(),
 );
@@ -88,10 +88,17 @@ class CartView extends YieldWidget<CartView> {
 | `build(builder)` | `yield* build(...)` | Instance method on `YieldWidget<W>`: registers the render closure with typed `(context, props)`. |
 | `render(builder)` | `yield* render(...)` | Top-level directive for `YieldBuilder` (or prop-less widgets): registers `(context) => Widget`. |
 
-### Async & Animations
+### Async, Animations & Tagged Providers
 
-- **`AsyncSlot<T>` & `AsyncState<T>`**: `YieldState` managing sealed `AsyncLoading` / `AsyncData` / `AsyncError` states with automatic stale-response and post-disposal protection.
-- **`YieldTickerMixin<W>`**: Provides a `TickerProvider` via `vsyncOf(context)` with `TickerMode` support and debug active-ticker unmount assertions.
+- **`AsyncSlot<T>` & `AsyncState<T>`**: `YieldState` managing sealed `AsyncLoading({this.previous})` / `AsyncData` / `AsyncError` states with automatic stale-response and post-disposal protection. During a refresh, `AsyncLoading.previous` holds the last resolved value so UIs can render stale-while-revalidate views (`case AsyncLoading(:final previous) when previous != null:`).
+- **`YieldTickerMixin<W>` & `YieldBuilder.ticker`**: Provides a `TickerProvider` via `vsyncOf(context)` (or `context as TickerProvider` in `YieldBuilder.ticker`) with `TickerMode.getValuesNotifier` support and debug active-ticker unmount assertions.
+- **Tagged Providers (Multiple Instances of the Same Type)**: Pass an optional `tag:` (`String`, `Enum`, etc.) to `Provide.create`, `Provide.value`, `provide`, `provideValue`, `context.read`, and `context.maybeRead`:
+  ```dart
+  yield provide<ApiClient>(AuthApiClient(), tag: 'auth');
+  yield provide<ApiClient>(BillingApiClient(), tag: 'billing');
+  final auth = context.read<ApiClient>(tag: 'auth');
+  ```
+- **Hot Reload Note**: `setup()` runs once on mount and is intentionally preserved across hot reloads (re-running only `build(...)` / `render(...)`). Adding new `watch`/`provide`/`onDispose` directives in `setup()` requires a hot restart or remount.
 
 ## Example App
 

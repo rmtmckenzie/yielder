@@ -94,5 +94,70 @@ class MyWidget extends YieldWidget<MyWidget> {
 ''',
       );
     });
+
+    test('allows Navigator.of(context) in setup() (#8)', () async {
+      await harness.assertNoDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    Navigator.of(context);
+    yield* build((context, props) => const SizedBox.shrink());
+  }
+}
+''',
+      );
+    });
+
+    test('flags prefixed import m.Theme.of(context) and Provide.create (#8)', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/material.dart' as m;
+import 'package:yielder/yielder.dart';
+
+final p = Provide.create((ctx) => m.Theme.of(ctx));
+''',
+        [harness.lint(119, 15)],
+      );
+    });
+
+    test('flags Form.of(context) in setup() (#5)', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    Form.of(context);
+    yield* build((context, props) => const SizedBox.shrink());
+  }
+}
+''',
+        [harness.lint(245, 16)],
+      );
+    });
+
+    test('flags dot-shorthand .create((ctx) => Theme.of(ctx)) (#4)', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/material.dart';
+import 'package:yielder/yielder.dart';
+
+final List<Provide<Object>> providers = [
+  .create((ctx) => Theme.of(ctx)),
+];
+''',
+        [harness.lint(141, 13)],
+      );
+    });
   });
 }

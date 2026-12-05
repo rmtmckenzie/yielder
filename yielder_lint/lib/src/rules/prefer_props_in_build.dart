@@ -75,7 +75,7 @@ class _BuildClosureFinder extends RecursiveAstVisitor<void> {
 
   @override
   void visitYieldStatement(YieldStatement node) {
-    if (isYieldBuildStatement(node)) {
+    if (isYieldWidgetBuildStatement(node)) {
       final expr = node.expression;
       if (expr is MethodInvocation &&
           expr.argumentList.arguments.isNotEmpty) {
@@ -114,6 +114,9 @@ class _StaleThisAccessVisitor extends RecursiveAstVisitor<void> {
     'onUpdate',
     'createElement',
     'vsyncOf',
+    'key',
+    'runtimeType',
+    'hashCode',
     'toString',
     'toStringShort',
     'toDiagnosticsNode',

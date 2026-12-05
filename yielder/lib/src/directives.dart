@@ -32,9 +32,15 @@ final class _UpdateItem extends YieldItem {
 }
 
 final class _ProvideItem extends YieldItem {
-  const _ProvideItem(this.type, this.value, {this.managed = false});
+  const _ProvideItem(
+    this.type,
+    this.value, {
+    this.tag,
+    this.managed = false,
+  });
   final Type type;
   final Object value;
+  final Object? tag;
   final bool managed;
 }
 
@@ -66,17 +72,25 @@ YieldItem _onUpdateDirective<W>(
   });
 }
 
-/// Exposes [value] to descendants keyed by type [T].
+/// Exposes [value] to descendants keyed by `(T, tag)`.
 ///
 /// If [value] is a [YieldState], its [YieldState.setup] is automatically
 /// mounted into the owning element and its [YieldState.dispose] is scheduled
 /// on unmount (after its own disposers run in LIFO order).
-YieldItem provide<T extends Object>(T value) =>
-    _ProvideItem(T, value, managed: true);
+///
+/// Pass [tag] (such as a `String` or `Enum`) to provide multiple distinct
+/// instances of the same type [T] within one scope.
+YieldItem provide<T extends Object>(T value, {Object? tag}) {
+  final key = T == Object ? value.runtimeType : T;
+  return _ProvideItem(key, value, tag: tag, managed: true);
+}
 
-/// Exposes [value] to descendants keyed by type [T] without running setup or
+/// Exposes [value] to descendants keyed by `(T, tag)` without running setup or
 /// disposing it on unmount.
-YieldItem provideValue<T extends Object>(T value) => _ProvideItem(T, value);
+YieldItem provideValue<T extends Object>(T value, {Object? tag}) {
+  final key = T == Object ? value.runtimeType : T;
+  return _ProvideItem(key, value, tag: tag);
+}
 
 /// Registers a repeating render closure that does not depend on widget props
 /// (for example inside [YieldBuilder] or prop-less [YieldWidget]s).

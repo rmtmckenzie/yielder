@@ -8,7 +8,7 @@ abstract class YieldState extends ChangeNotifier {
   bool get disposed => _disposed;
 
   /// Optional generator invoked once when this state is mounted via [provide]
-  /// or [Provide].
+  /// or [Provide.create].
   Iterable<YieldItem> setup(BuildContext context) sync* {}
 
   /// Runs [fn] (if provided) and notifies listeners, unless [disposed] is true.
@@ -32,8 +32,16 @@ sealed class AsyncState<T> {
 }
 
 /// Loading state of an [AsyncSlot].
+///
+/// When refreshing after a prior [AsyncData], [previous] holds the last
+/// resolved value so UIs can render stale-while-revalidate views without
+/// losing the previous content.
 final class AsyncLoading<T> extends AsyncState<T> {
-  const AsyncLoading();
+  const AsyncLoading({this.previous});
+
+  /// The last resolved value before this load started, or `null` on the
+  /// initial load or after an error.
+  final T? previous;
 }
 
 /// Resolved data state of an [AsyncSlot].
@@ -64,8 +72,9 @@ class AsyncSlot<T> extends YieldState {
   /// The current asynchronous state.
   AsyncState<T> get state => _state;
 
-  /// Executes [task], transitioning [state] to [AsyncLoading] immediately and
-  /// then to [AsyncData] or [AsyncError] upon completion.
+  /// Executes [task], transitioning [state] to [AsyncLoading] (preserving any
+  /// prior [AsyncData.value] in [AsyncLoading.previous]) and then to
+  /// [AsyncData] or [AsyncError] upon completion.
   ///
   /// If [run] is called again before an earlier invocation completes, the
   /// stale result is silently discarded. If this slot is disposed mid-flight,
@@ -73,7 +82,23 @@ class AsyncSlot<T> extends YieldState {
   Future<void> run(Future<T> Function() task) async {
     if (disposed) return;
     final id = ++_callId;
-    setState(() => _state = AsyncLoading<T>());
+    final previous = switch (_state) {
+      AsyncData(:final value) => value,
+      AsyncLoading(:final previous) => previous,
+      AsyncError() => null,
+    };
+
+    final alreadyMatchingLoading =
+        _state is AsyncLoading<T> && previous == null;
+    if (!alreadyMatchingLoading) {
+      _state = AsyncLoading<T>(previous: previous);
+      Future<void>.microtask(() {
+        if (!disposed && id == _callId && _state is AsyncLoading<T>) {
+          notifyListeners();
+        }
+      });
+    }
+
     try {
       final result = await task();
       if (disposed || id != _callId) return;

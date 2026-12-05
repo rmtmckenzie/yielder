@@ -4,7 +4,13 @@ part of '../yielder.dart';
 /// example, to construct an [AnimationController]).
 mixin YieldTickerMixin<W extends YieldWidget<W>> on YieldWidget<W> {
   @override
-  ComponentElement createElement() => _TickerYieldElement<W>(this as W);
+  ComponentElement createElement() {
+    assert(
+      this is W,
+      '$runtimeType must extend YieldWidget<$runtimeType> (got YieldWidget<$W>).',
+    );
+    return _TickerYieldElement<W>(this as W);
+  }
 
   /// Returns [context] as a [TickerProvider], asserting in debug mode that
   /// [context] comes from a [YieldWidget] mixing in [YieldTickerMixin].
@@ -24,16 +30,23 @@ class _TickerYieldElement<W extends YieldWidget<W>> extends _YieldElement<W>
   _TickerYieldElement(super.widget);
 
   Set<Ticker>? _tickers;
-  bool _tickerModeEnabled = true;
+  ValueListenable<TickerModeData>? _tickerModeNotifier;
 
   @override
   Ticker createTicker(TickerCallback onTick) {
+    if (_tickerModeNotifier == null) {
+      _updateTickerModeNotifier();
+    }
+    assert(_tickerModeNotifier != null);
+    final values = _tickerModeNotifier!.value;
     _tickers ??= <Ticker>{};
     final result = _YieldTicker(
       onTick,
       this,
       debugLabel: 'created by $widget',
-    )..muted = !_tickerModeEnabled;
+    )
+      ..muted = !values.enabled
+      ..forceFrames = values.forceFrames;
     _tickers!.add(result);
     return result;
   }
@@ -44,56 +57,68 @@ class _TickerYieldElement<W extends YieldWidget<W>> extends _YieldElement<W>
     _tickers!.remove(ticker);
   }
 
-  void _updateTickerMode() {
-    final mode = TickerMode.valuesOf(this);
-    _tickerModeEnabled = mode.enabled;
+  void _updateTickers() {
     final tickers = _tickers;
-    if (tickers != null) {
+    final notifier = _tickerModeNotifier;
+    if (tickers != null && notifier != null) {
+      final values = notifier.value;
+      final muted = !values.enabled;
       for (final ticker in tickers) {
-        ticker.muted = !mode.enabled;
+        ticker
+          ..muted = muted
+          ..forceFrames = values.forceFrames;
       }
     }
   }
 
-  @override
-  Widget build() {
-    final result = super.build();
-    _updateTickerMode();
-    return result;
+  void _updateTickerModeNotifier() {
+    final newNotifier = TickerMode.getValuesNotifier(this);
+    if (newNotifier == _tickerModeNotifier) return;
+    _tickerModeNotifier?.removeListener(_updateTickers);
+    newNotifier.addListener(_updateTickers);
+    _tickerModeNotifier = newNotifier;
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _updateTickerMode();
+  void activate() {
+    super.activate();
+    if (_tickers != null) {
+      _updateTickerModeNotifier();
+      _updateTickers();
+    }
   }
 
   @override
   void debugCheckBeforeSuperUnmount() {
-    assert(() {
-      final tickers = _tickers;
-      if (tickers != null) {
-        for (final ticker in tickers) {
-          if (ticker.isActive) {
-            throw FlutterError.fromParts(<DiagnosticsNode>[
-              ErrorSummary('$this was disposed with an active Ticker.'),
-              ErrorDescription(
-                '$widget created a Ticker via its YieldTickerMixin, but at '
-                'the time unmount() was called on the element, that Ticker '
-                'was still active. All Tickers must be disposed before '
-                'unmounting.',
-              ),
-              ErrorHint(
-                'Ensure you yield onDispose(controller.dispose) in setup() '
-                'for every AnimationController or Ticker created.',
-              ),
-              ticker.describeForError('The offending ticker was'),
-            ]);
+    try {
+      assert(() {
+        final tickers = _tickers;
+        if (tickers != null) {
+          for (final ticker in tickers) {
+            if (ticker.isActive) {
+              throw FlutterError.fromParts(<DiagnosticsNode>[
+                ErrorSummary('$this was disposed with an active Ticker.'),
+                ErrorDescription(
+                  '$widget created a Ticker via its YieldTickerMixin, but at '
+                  'the time unmount() was called on the element, that Ticker '
+                  'was still active. All Tickers must be disposed before '
+                  'unmounting.',
+                ),
+                ErrorHint(
+                  'Ensure you yield onDispose(controller.dispose) in setup() '
+                  'for every AnimationController or Ticker created.',
+                ),
+                ticker.describeForError('The offending ticker was'),
+              ]);
+            }
           }
         }
-      }
-      return true;
-    }());
+        return true;
+      }());
+    } finally {
+      _tickerModeNotifier?.removeListener(_updateTickers);
+      _tickerModeNotifier = null;
+    }
   }
 }
 

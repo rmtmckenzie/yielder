@@ -26,11 +26,21 @@ abstract class YieldWidget<W extends YieldWidget<W>> extends Widget {
       _onUpdateDirective<W>(callback);
 
   @override
-  ComponentElement createElement() => _YieldElement<W>(this as W);
+  ComponentElement createElement() {
+    assert(
+      this is W,
+      '$runtimeType must extend YieldWidget<$runtimeType> (got YieldWidget<$W>).',
+    );
+    return _YieldElement<W>(this as W);
+  }
 }
 
-/// Inline [YieldWidget] for local generator-driven setup inside standard
-/// [StatelessWidget] or [StatefulWidget] trees.
+/// Inline [YieldWidget] for self-contained local generator-driven setup inside
+/// standard [StatelessWidget] or [StatefulWidget] trees.
+///
+/// Note: [setup] runs once on mount, so avoid capturing mutable or changing
+/// variables from an enclosing `build()` method; extract a [YieldWidget]
+/// subclass with `props` when parent updates are needed.
 @immutable
 class YieldBuilder extends YieldWidget<YieldBuilder> {
   const YieldBuilder({
@@ -40,6 +50,17 @@ class YieldBuilder extends YieldWidget<YieldBuilder> {
       YieldSetState setState,
     ) setup,
   }) : _setup = setup;
+
+  /// Creates an inline [YieldBuilder] whose element implements
+  /// [TickerProvider], enabling `AnimationController(vsync: context.vsync)`
+  /// without defining a separate widget class.
+  const factory YieldBuilder.ticker({
+    Key? key,
+    required Iterable<YieldItem> Function(
+      BuildContext context,
+      YieldSetState setState,
+    ) setup,
+  }) = _TickerYieldBuilder;
 
   final Iterable<YieldItem> Function(
     BuildContext context,
@@ -52,18 +73,24 @@ class YieldBuilder extends YieldWidget<YieldBuilder> {
   }
 }
 
+@immutable
+final class _TickerYieldBuilder extends YieldBuilder
+    with YieldTickerMixin<YieldBuilder> {
+  const _TickerYieldBuilder({super.key, required super.setup});
+}
+
 class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
   _YieldElement(W super.widget);
 
   bool _isInitialized = false;
   bool _isMounted = false;
   bool _isSettingUp = false;
-  bool _hasLocalProviders = false;
 
+  final List<VoidCallback> _unsubscribers = <VoidCallback>[];
   final List<VoidCallback> _disposers = <VoidCallback>[];
   final List<void Function(Object oldProps, Object newProps)> _updaters =
       <void Function(Object oldProps, Object newProps)>[];
-  final Map<Type, Object> _provided = <Type, Object>{};
+  final Map<(Type, Object?), Object> _provided = <(Type, Object?), Object>{};
   Widget Function(BuildContext context, Object props)? _builder;
 
   void _setState([VoidCallback? fn]) {
@@ -72,6 +99,10 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
     if (!_isSettingUp) {
       markNeedsBuild();
     }
+  }
+
+  void _updateProvidedValue((Type, Object?) key, Object value) {
+    _provided[key] = value;
   }
 
   void _runSetup() {
@@ -85,10 +116,20 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
         _processItem(item);
       }
 
-      assert(
-        _builder != null,
-        'YieldWidget.setup() completed without yielding build(...) in $widget.',
-      );
+      if (_builder == null) {
+        throw FlutterError.fromParts(<DiagnosticsNode>[
+          ErrorSummary(
+            'YieldWidget.setup() completed without yielding build(...) or render(...).',
+          ),
+          ErrorDescription(
+            '$widget finished executing setup() without registering a render closure.',
+          ),
+          ErrorHint(
+            'Ensure setup() yields exactly one `yield* build((context, props) => ...)` '
+            'or `yield* render((context) => ...)` directive.',
+          ),
+        ]);
+      }
     } catch (_) {
       _isSettingUp = false;
       _isMounted = false;
@@ -106,27 +147,27 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
       case _WatchItem(:final listenable):
         void listener() => _setState();
         listenable.addListener(listener);
-        _disposers.add(() => listenable.removeListener(listener));
+        _unsubscribers.add(() => listenable.removeListener(listener));
       case _ListenItem(:final listenable, :final listener):
         listenable.addListener(listener);
-        _disposers.add(() => listenable.removeListener(listener));
+        _unsubscribers.add(() => listenable.removeListener(listener));
       case _UpdateItem(:final callback):
         _updaters.add(callback);
-      case _ProvideItem(:final type, :final value, :final managed):
+      case _ProvideItem(:final type, :final value, :final tag, :final managed):
+        final key = (type, tag);
+        assert(
+          !_provided.containsKey(key),
+          'Duplicate provider for $type${tag == null ? '' : ' (tag: $tag)'} '
+          'in $widget. Use distinct `tag` values to provide multiple instances '
+          'of the same type in one scope.',
+        );
         if (managed && value is YieldState) {
           _disposers.add(value.dispose);
           for (final stateItem in value.setup(this)) {
             _processItem(stateItem);
           }
         }
-        if (!_hasLocalProviders) {
-          _hasLocalProviders = true;
-          final parentScope = getInheritedWidgetOfExactType<_YieldScope>();
-          if (parentScope != null) {
-            _provided.addAll(parentScope.registry);
-          }
-        }
-        _provided[type] = value;
+        _provided[key] = value;
       case _BuildItem(:final builder):
         assert(
           _builder == null,
@@ -137,6 +178,13 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
   }
 
   void _cleanupAfterError() {
+    for (final unsub in _unsubscribers.reversed) {
+      try {
+        unsub();
+      } catch (_) {
+        // Best-effort cleanup so the original setup() error is preserved.
+      }
+    }
     for (final disposer in _disposers.reversed) {
       try {
         disposer();
@@ -144,27 +192,46 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
         // Best-effort cleanup so the original setup() error is preserved.
       }
     }
+    _unsubscribers.clear();
     _disposers.clear();
     _updaters.clear();
     _provided.clear();
+    _isInitialized = false;
     _builder = null;
   }
 
   void _runDisposers() {
-    Object? firstError;
-    StackTrace? firstStackTrace;
+    for (final unsub in _unsubscribers.reversed) {
+      try {
+        unsub();
+      } catch (error, stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'yielder',
+            context: ErrorDescription('while unsubscribing listeners in $this'),
+          ),
+        );
+      }
+    }
+    _unsubscribers.clear();
+
     for (final disposer in _disposers.reversed) {
       try {
         disposer();
       } catch (error, stackTrace) {
-        firstError ??= error;
-        firstStackTrace ??= stackTrace;
+        FlutterError.reportError(
+          FlutterErrorDetails(
+            exception: error,
+            stack: stackTrace,
+            library: 'yielder',
+            context: ErrorDescription('while running onDispose in $this'),
+          ),
+        );
       }
     }
     _disposers.clear();
-    if (firstError != null) {
-      Error.throwWithStackTrace(firstError, firstStackTrace!);
-    }
   }
 
   @override
@@ -198,10 +265,23 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
       _runSetup();
     }
     final child = _builder!(this, widget as W);
-    if (_provided.isNotEmpty) {
-      return _YieldScope(registry: _provided, child: child);
+    if (_provided.isNotEmpty || widget is YieldScope) {
+      final parentScope = getInheritedWidgetOfExactType<_YieldScope>();
+      return _YieldScope(
+        registry: _provided,
+        parent: parentScope,
+        child: child,
+      );
     }
     return child;
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    if (_provided.isNotEmpty || widget is YieldScope) {
+      markNeedsBuild();
+    }
   }
 
   @override
