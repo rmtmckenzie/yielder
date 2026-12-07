@@ -15,7 +15,7 @@ class _AnimatedBox extends YieldWidget<_AnimatedBox>
       duration: const Duration(milliseconds: 200),
     );
     yield onDispose(controller.dispose);
-    yield watch(controller);
+    yield listen(controller);
 
     controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {

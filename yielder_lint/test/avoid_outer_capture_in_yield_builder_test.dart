@@ -95,7 +95,7 @@ class OuterYield extends YieldWidget<OuterYield> {
     yield* build((context, props) {
       return YieldBuilder(
         setup: (c, s) sync* {
-          yield watch(notifier);
+          yield listen(notifier);
           yield* render((_) => const SizedBox.shrink());
         },
       );

@@ -7,3 +7,4 @@
 * Added `YieldScope`, `Provide.create<T>` / `Provide.value<T>` (dot-shorthand friendly), and `YieldContextExt` (`read<T>` / `maybeRead<T>`).
 * Added `YieldTickerMixin<W>` with `vsyncOf(context)`, `TickerMode` support, and active-ticker unmount assertions.
 * Added unit tests, widget tests, and an interactive `example/` gallery.
+

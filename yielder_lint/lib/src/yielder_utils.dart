@@ -171,12 +171,12 @@ bool isYieldProvideStatement(YieldStatement node) {
   return isYielderDirective(expr.methodName.element, 'provide');
 }
 
-/// Returns `true` if [node] is a `yield watch(...)` statement.
-bool isYieldWatchStatement(YieldStatement node) {
+/// Returns `true` if [node] is a `yield listen(...)` statement.
+bool isYieldListenStatement(YieldStatement node) {
   if (node.star != null) return false;
   final expr = node.expression;
   if (expr is! MethodInvocation) return false;
-  return isYielderDirective(expr.methodName.element, 'watch');
+  return isYielderDirective(expr.methodName.element, 'listen');
 }
 
 /// Classifies [type] as a disposable resource that should be cleaned up when
@@ -185,6 +185,11 @@ DisposableInfo? classifyDisposableType(DartType? type) {
   if (type is! InterfaceType) return null;
   final element = type.element;
   final displayName = element.name ?? 'resource';
+
+  // Computed attaches and detaches lazily; it does not require manual disposal.
+  if (hasSupertype(element, 'Computed', uriPredicate: isYielderUri)) {
+    return null;
+  }
 
   // YieldState (and AsyncSlot) extend ChangeNotifier, so check first.
   if (hasSupertype(element, 'YieldState', uriPredicate: isYielderUri)) {

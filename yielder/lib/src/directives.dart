@@ -15,15 +15,54 @@ final class _DisposeItem extends YieldItem {
   final VoidCallback callback;
 }
 
-final class _WatchItem extends YieldItem {
-  const _WatchItem(this.listenable);
+final class _ListenItem<R> extends YieldItem {
+  const _ListenItem(this.listenable, {this.select, this.equals});
   final Listenable listenable;
+  final R Function()? select;
+  final bool Function(R previous, R next)? equals;
+
+  VoidCallback _createListener(VoidCallback onChanged) {
+    final selector = select;
+    if (selector == null) return onChanged;
+    final eq = equals;
+    var previous = selector();
+    return () {
+      final next = selector();
+      final same = eq != null ? eq(previous, next) : previous == next;
+      if (!same) {
+        previous = next;
+        onChanged();
+      }
+    };
+  }
 }
 
-final class _ListenItem extends YieldItem {
-  const _ListenItem(this.listenable, this.listener);
+final class _EffectItem<R> extends YieldItem {
+  const _EffectItem(
+    this.listenable,
+    this.callback, {
+    this.select,
+    this.equals,
+  });
   final Listenable listenable;
-  final VoidCallback listener;
+  final VoidCallback callback;
+  final R Function()? select;
+  final bool Function(R previous, R next)? equals;
+
+  VoidCallback _createListener() {
+    final selector = select;
+    if (selector == null) return callback;
+    final eq = equals;
+    var previous = selector();
+    return () {
+      final next = selector();
+      final same = eq != null ? eq(previous, next) : previous == next;
+      if (!same) {
+        previous = next;
+        callback();
+      }
+    };
+  }
 }
 
 final class _UpdateItem extends YieldItem {
@@ -55,14 +94,28 @@ YieldItem onDispose(VoidCallback callback) => _DisposeItem(callback);
 
 /// Subscribes the owning element to [listenable] so notifications trigger a
 /// rebuild, automatically removing the listener on unmount.
-YieldItem watch(Listenable listenable) => _WatchItem(listenable);
+///
+/// When [select] is provided, the element only rebuilds when the selected value
+/// changes (compared via [equals], or `==` if omitted). Dart 3 records work out
+/// of the box for multi-field selection, e.g. `select: () => (s.a, s.b)`.
+YieldItem listen<R>(
+  Listenable listenable, {
+  R Function()? select,
+  bool Function(R previous, R next)? equals,
+}) => _ListenItem<R>(listenable, select: select, equals: equals);
 
-/// Attaches [listener] to [listenable] and automatically removes it on unmount.
+/// Attaches [callback] to [listenable] and automatically removes it on unmount.
 ///
 /// Useful inside [YieldState.setup] to react to another [YieldState] without
-/// rebuilding the hosting widget.
-YieldItem listen(Listenable listenable, VoidCallback listener) =>
-    _ListenItem(listenable, listener);
+/// rebuilding the hosting widget. When [select] is provided, [callback] only
+/// runs when the selected value changes (compared via [equals], or `==` if
+/// omitted).
+YieldItem effect<R>(
+  Listenable listenable,
+  VoidCallback callback, {
+  R Function()? select,
+  bool Function(R previous, R next)? equals,
+}) => _EffectItem<R>(listenable, callback, select: select, equals: equals);
 
 YieldItem _onUpdateDirective<W>(
   void Function(W oldProps, W newProps) callback,

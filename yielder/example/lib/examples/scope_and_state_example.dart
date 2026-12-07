@@ -39,17 +39,19 @@ class CartState extends YieldState {
   }
 }
 
-/// Dependent state that reacts to [CartState] via `yield listen(...)` without
+/// Dependent state that reacts to [CartState] via `yield effect(...)` without
 /// forcing the parent `YieldScope` to rebuild.
 class OrderSummaryState extends YieldState {
   int totalUpdates = 0;
 
   @override
-  Iterable<YieldItem> setup(BuildContext context) sync* {
-    final cart = context.read<CartState>();
-    yield listen(cart, () {
-      setState(() => totalUpdates++);
-    });
+  Iterable<YieldItem> setup(YieldReader scope) sync* {
+    final cart = scope.read<CartState>();
+    yield effect(
+      cart,
+      () => setState(() => totalUpdates++),
+      select: () => cart.items,
+    );
   }
 }
 
@@ -60,8 +62,10 @@ class OrderSummaryState extends YieldState {
 /// - Interface binding (`.value<PricingPolicy>`) and nested scope shadowing
 /// - Scoping directly inside a `YieldWidget` with `yield provide(...)` /
 ///   `yield provideValue(...)`
-/// - Selective rebuilds with `watch` and cross-state reactions with `listen`
-/// - `context.read<T>()` and optional `context.maybeRead<T>()`
+/// - Selective rebuilds with `context.watch<T>()` / `listen(..., select: ...)`
+///   and cross-state reactions with `effect`
+/// - `context.read<T>()`, `context.maybeRead<T>()`, `context.watch<T>()`, and
+///   `context.maybeWatch<T>()`
 class ScopeAndStateExample extends YieldWidget<ScopeAndStateExample> {
   const ScopeAndStateExample({super.key});
 
@@ -90,18 +94,15 @@ class ScopeAndStateExample extends YieldWidget<ScopeAndStateExample> {
             DemoCard(
               title: 'YieldScope, YieldState & Tagged Providers',
               subtitle:
-                  'Mutating CartState only rebuilds widgets that yield '
-                  'watch(cart); toggling currency updates a tagged '
-                  'Provide.value in-place.',
+                  'Mutating CartState only rebuilds widgets that listen or '
+                  'context.watch(CartState); toggling currency reactively '
+                  'updates const descendants via context.watch<String>().',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const _CartControls(),
                   const SizedBox(height: 10),
-                  // Non-const so parent rebuilds propagate and build() reads
-                  // the updated tagged `Provide.value` currency.
-                  // ignore: prefer_const_constructors
-                  _OrderSummaryView(),
+                  const _OrderSummaryView(),
                   const SizedBox(height: 10),
                   DemoButton(
                     label: 'Switch Currency ($currency)',
@@ -121,8 +122,7 @@ class ScopeAndStateExample extends YieldWidget<ScopeAndStateExample> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ignore: prefer_const_constructors
-                  _PriceQuote(title: 'Outer scope'),
+                  const _PriceQuote(title: 'Outer scope'),
                   const SizedBox(height: 8),
                   YieldScope(
                     providers: [
@@ -131,8 +131,7 @@ class ScopeAndStateExample extends YieldWidget<ScopeAndStateExample> {
                       // under `VipPricing`.
                       .value<PricingPolicy>(const VipPricing()),
                     ],
-                    // ignore: prefer_const_constructors
-                    child: _PriceQuote(title: 'Nested VIP scope'),
+                    child: const _PriceQuote(title: 'Nested VIP scope'),
                   ),
                 ],
               ),
@@ -181,7 +180,8 @@ class _CartControls extends YieldWidget<_CartControls> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final cart = context.read<CartState>();
-    yield watch(cart);
+    // Fine-grained selection: only rebuild when `cart.items` changes.
+    yield listen(cart, select: () => cart.items);
 
     yield* build((context, props) {
       return Row(
@@ -204,47 +204,39 @@ class _CartControls extends YieldWidget<_CartControls> {
   }
 }
 
-class _OrderSummaryView extends YieldWidget<_OrderSummaryView> {
+/// Plain `StatelessWidget` consuming both `OrderSummaryState` and reactive
+/// tagged `Provide.value` entries via `context.watch<T>()`.
+class _OrderSummaryView extends StatelessWidget {
   const _OrderSummaryView();
 
   @override
-  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    final summary = context.read<OrderSummaryState>();
-    yield watch(summary);
-
-    yield* build((context, props) {
-      // Read tagged values inside build() so in-place Provide.value updates
-      // are reflected on rebuild, and use maybeRead() for an optional tag.
-      final currency = context.read<String>(tag: #currency);
-      final locale = context.read<String>(tag: #locale);
-      final promo = context.maybeRead<String>(tag: #promoCode) ?? 'none';
-      return Text(
-        'OrderSummaryState listen() updates: ${summary.totalUpdates} '
-        '($currency / $locale, promo: $promo)',
-        style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
-      );
-    });
+  Widget build(BuildContext context) {
+    final summary = context.watch<OrderSummaryState>();
+    final currency = context.watch<String>(tag: #currency);
+    final locale = context.watch<String>(tag: #locale);
+    final promo = context.maybeWatch<String>(tag: #promoCode) ?? 'none';
+    return Text(
+      'OrderSummaryState effect() updates: ${summary.totalUpdates} '
+      '($currency / $locale, promo: $promo)',
+      style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+    );
   }
 }
 
-class _PriceQuote extends YieldWidget<_PriceQuote> {
+class _PriceQuote extends StatelessWidget {
   const _PriceQuote({required this.title});
 
   final String title;
 
   @override
-  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    final cart = context.read<CartState>();
-    yield watch(cart);
-
-    yield* build((context, props) {
-      final policy = context.read<PricingPolicy>();
-      final currency = context.read<String>(tag: #currency);
-      final total = policy.priceFor(cart.items).toStringAsFixed(2);
-      return Text(
-        '${props.title}: ${policy.label} -> $currency $total',
-        style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
-      );
-    });
+  Widget build(BuildContext context) {
+    final cart = context.watch<CartState>();
+    final policy = context.watch<PricingPolicy>();
+    final currency = context.watch<String>(tag: #currency);
+    final total = policy.priceFor(cart.items).toStringAsFixed(2);
+    return Text(
+      '$title: ${policy.label} -> $currency $total',
+      style: const TextStyle(fontSize: 14, color: Color(0xFF111827)),
+    );
   }
 }

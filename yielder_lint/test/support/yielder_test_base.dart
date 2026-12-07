@@ -47,8 +47,14 @@ class ChangeNotifier implements Listenable {
   void dispose() {}
 }
 
-class ValueNotifier<T> extends ChangeNotifier {
+abstract class ValueListenable<T> extends Listenable {
+  const ValueListenable();
+  T get value;
+}
+
+class ValueNotifier<T> extends ChangeNotifier implements ValueListenable<T> {
   ValueNotifier(this.value);
+  @override
   T value;
 }
 
@@ -159,8 +165,8 @@ sealed class YieldItem {
 }
 
 YieldItem onDispose(VoidCallback callback) => throw UnimplementedError();
-YieldItem watch(Listenable listenable) => throw UnimplementedError();
-YieldItem listen(Listenable listenable, VoidCallback listener) => throw UnimplementedError();
+YieldItem listen<R>(Listenable listenable, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
+YieldItem effect<R>(Listenable listenable, VoidCallback callback, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
 YieldItem provide<T extends Object>(T value) => throw UnimplementedError();
 YieldItem provideValue<T extends Object>(T value) => throw UnimplementedError();
 Iterable<YieldItem> render(Widget Function(BuildContext context) builder) sync* {}
@@ -193,13 +199,34 @@ sealed class Provide<T extends Object> {
   static Provide<T> value<T extends Object>(T value, {Object? tag}) => throw UnimplementedError();
 }
 
+abstract interface class YieldReader {
+  T read<T extends Object>({Object? tag});
+  T? maybeRead<T extends Object>({Object? tag});
+}
+
 abstract class YieldState extends ChangeNotifier {
-  Iterable<YieldItem> setup(BuildContext context) sync* {}
+  Iterable<YieldItem> setup(YieldReader scope) sync* {}
   void setState([VoidCallback? fn]) {}
 }
 
 class AsyncSlot<T> extends YieldState {
   AsyncSlot();
+}
+
+class YieldValue<T> extends ChangeNotifier implements ValueListenable<T> {
+  YieldValue(this.value);
+  @override
+  T value;
+}
+
+class Computed<T> extends ChangeNotifier implements ValueListenable<T> {
+  Computed(Iterable<Listenable> dependencies, T Function() compute);
+  @override
+  T get value => throw UnimplementedError();
+}
+
+extension ComputedValueExt<A> on ValueListenable<A> {
+  Computed<R> computed<R>(R Function(A a) compute) => throw UnimplementedError();
 }
 
 mixin YieldTickerMixin<W extends YieldWidget<W>> on YieldWidget<W> {
@@ -209,6 +236,8 @@ mixin YieldTickerMixin<W extends YieldWidget<W>> on YieldWidget<W> {
 extension YieldContextExt on BuildContext {
   T read<T extends Object>({Object? tag}) => throw UnimplementedError();
   T? maybeRead<T extends Object>({Object? tag}) => null;
+  T watch<T extends Object>({Object? tag}) => throw UnimplementedError();
+  T? maybeWatch<T extends Object>({Object? tag}) => null;
   TickerProvider get vsync => throw UnimplementedError();
 }
 ''');

@@ -8,3 +8,4 @@ workspace:
   - yielder
   - yielder/example
   - yielder_lint
+  - yielder_riverpod

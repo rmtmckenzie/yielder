@@ -78,12 +78,11 @@ class MyWidget extends YieldWidget<MyWidget> {
     test('allows YieldState.setup without build', () async {
       await harness.assertNoDiagnostics(
         r'''
-import 'package:flutter/widgets.dart';
 import 'package:yielder/yielder.dart';
 
 class MyState extends YieldState {
   @override
-  Iterable<YieldItem> setup(BuildContext context) sync* {
+  Iterable<YieldItem> setup(YieldReader scope) sync* {
     yield onDispose(() {});
   }
 }

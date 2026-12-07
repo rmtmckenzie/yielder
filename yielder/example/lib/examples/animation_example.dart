@@ -5,7 +5,7 @@ import '../demo_widgets.dart';
 
 /// Demonstrates:
 /// - `YieldTickerMixin` + `vsyncOf(context)`
-/// - `AnimationController` with `onDispose(controller.dispose)` and `watch`
+/// - `AnimationController` with `onDispose(controller.dispose)` and `listen`
 /// - `TickerMode` muting/unmuting support
 class AnimationExample extends YieldWidget<AnimationExample> {
   const AnimationExample({super.key});
@@ -52,7 +52,7 @@ class AnimationExample extends YieldWidget<AnimationExample> {
                   duration: const Duration(milliseconds: 400),
                 );
                 yield onDispose(controller.dispose);
-                yield watch(controller);
+                yield listen(controller);
 
                 yield* render((context) {
                   final pct = (controller.value * 100).round();
@@ -95,7 +95,7 @@ class _AnimatedProgressBar extends YieldWidget<_AnimatedProgressBar>
       duration: const Duration(milliseconds: 800),
     );
     yield onDispose(controller.dispose);
-    yield watch(controller);
+    yield listen(controller);
 
     yield* build((context, props) {
       final percent = (controller.value * 100).round();

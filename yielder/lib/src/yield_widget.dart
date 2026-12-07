@@ -8,7 +8,7 @@ abstract class YieldWidget<W extends YieldWidget<W>> extends Widget {
 
   /// Runs once when the underlying element mounts.
   ///
-  /// Yield lifecycle directives ([onDispose], [watch], [listen], [onUpdate],
+  /// Yield lifecycle directives ([onDispose], [listen], [effect], [onUpdate],
   /// [provide], [provideValue]) and exactly one `yield* build(...)` closure.
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState);
 
@@ -79,8 +79,17 @@ final class _TickerYieldBuilder extends YieldBuilder
   const _TickerYieldBuilder({super.key, required super.setup});
 }
 
-class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
+class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
+    implements YieldReader {
   _YieldElement(W super.widget);
+
+  @override
+  T read<T extends Object>({Object? tag}) =>
+      YieldContextExt(this).read<T>(tag: tag);
+
+  @override
+  T? maybeRead<T extends Object>({Object? tag}) =>
+      YieldContextExt(this).maybeRead<T>(tag: tag);
 
   bool _isInitialized = false;
   bool _isMounted = false;
@@ -91,6 +100,9 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
   final List<void Function(Object oldProps, Object newProps)> _updaters =
       <void Function(Object oldProps, Object newProps)>[];
   final Map<(Type, Object?), Object> _provided = <(Type, Object?), Object>{};
+  final Map<(Type, Object?), int> _versions = <(Type, Object?), int>{};
+  Map<(Type, Object?), int> _versionsSnapshot = const <(Type, Object?), int>{};
+  final Set<(Type, Object?)> _selfWatchedKeys = <(Type, Object?)>{};
   Widget Function(BuildContext context, Object props)? _builder;
 
   void _setState([VoidCallback? fn]) {
@@ -102,7 +114,31 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
   }
 
   void _updateProvidedValue((Type, Object?) key, Object value) {
+    if (_provided[key] == value) return;
     _provided[key] = value;
+    _versions[key] = (_versions[key] ?? 0) + 1;
+    _versionsSnapshot = Map<(Type, Object?), int>.unmodifiable(_versions);
+  }
+
+  void _watchLocal((Type, Object?) key, Object value) {
+    if (_isSettingUp) {
+      throw FlutterError.fromParts(<DiagnosticsNode>[
+        ErrorSummary('Cannot call context.watch() during setup().'),
+        ErrorDescription(
+          'context.watch<${key.$1}>() was called inside $widget.setup(), '
+          'which only runs once on mount.',
+        ),
+        ErrorHint(
+          'Move context.watch<T>() inside yield* build((context, props) => ...), '
+          'or use context.read<T>() + yield listen(...) inside setup().',
+        ),
+      ]);
+    }
+    if (value is Listenable && _selfWatchedKeys.add(key)) {
+      void listener() => _setState();
+      value.addListener(listener);
+      _unsubscribers.add(() => value.removeListener(listener));
+    }
   }
 
   void _runSetup() {
@@ -144,13 +180,14 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
     switch (item) {
       case _DisposeItem(:final callback):
         _disposers.add(callback);
-      case _WatchItem(:final listenable):
-        void listener() => _setState();
-        listenable.addListener(listener);
-        _unsubscribers.add(() => listenable.removeListener(listener));
-      case _ListenItem(:final listenable, :final listener):
-        listenable.addListener(listener);
-        _unsubscribers.add(() => listenable.removeListener(listener));
+      case _ListenItem():
+        final listener = item._createListener(_setState);
+        item.listenable.addListener(listener);
+        _unsubscribers.add(() => item.listenable.removeListener(listener));
+      case _EffectItem():
+        final listener = item._createListener();
+        item.listenable.addListener(listener);
+        _unsubscribers.add(() => item.listenable.removeListener(listener));
       case _UpdateItem(:final callback):
         _updaters.add(callback);
       case _ProvideItem(:final type, :final value, :final tag, :final managed):
@@ -196,6 +233,9 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
     _disposers.clear();
     _updaters.clear();
     _provided.clear();
+    _versions.clear();
+    _versionsSnapshot = const <(Type, Object?), int>{};
+    _selfWatchedKeys.clear();
     _isInitialized = false;
     _builder = null;
   }
@@ -250,9 +290,9 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
           're-run when inherited dependencies change.',
         ),
         ErrorHint(
-          'Move calls like Theme.of(context) or MediaQuery.of(context) '
-          'inside yield* build((context, props) => ...), or use '
-          'context.read<T>() for non-listening YieldScope lookups.',
+          'Move calls like Theme.of(context), MediaQuery.of(context), or '
+          'context.watch<T>() inside yield* build((context, props) => ...), '
+          'or use context.read<T>() for non-listening YieldScope lookups.',
         ),
       ]);
     }
@@ -266,10 +306,12 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
     }
     final child = _builder!(this, widget as W);
     if (_provided.isNotEmpty || widget is YieldScope) {
-      final parentScope = getInheritedWidgetOfExactType<_YieldScope>();
+      final parentElement =
+          getElementForInheritedWidgetOfExactType<_YieldScope>();
       return _YieldScope(
         registry: _provided,
-        parent: parentScope,
+        versions: _versionsSnapshot,
+        parentElement: parentElement,
         child: child,
       );
     }
@@ -307,6 +349,9 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement {
     } finally {
       _updaters.clear();
       _provided.clear();
+      _versions.clear();
+      _versionsSnapshot = const <(Type, Object?), int>{};
+      _selfWatchedKeys.clear();
       _builder = null;
       super.unmount();
     }

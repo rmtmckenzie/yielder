@@ -400,14 +400,14 @@ void main() {
       expect(exception.toString(), contains('locked'));
     });
 
-    testWidgets('watch yielded before onDispose(controller.dispose) unmounts cleanly', (tester) async {
+    testWidgets('listen yielded before onDispose(controller.dispose) unmounts cleanly', (tester) async {
       await tester.pumpWidget(
         _wrap(
           YieldBuilder(
             setup: (context, setState) sync* {
               final controller = TextEditingController(text: 'hi');
-              // Intentionally yield watch BEFORE onDispose(controller.dispose).
-              yield watch(controller);
+              // Intentionally yield listen BEFORE onDispose(controller.dispose).
+              yield listen(controller);
               yield onDispose(controller.dispose);
               yield* render((_) => Text(controller.text));
             },
@@ -602,7 +602,7 @@ void main() {
             child: YieldBuilder(
               setup: (context, setState) sync* {
                 final slot = context.read<AsyncSlot<String>>();
-                yield watch(slot);
+                yield listen(slot);
                 yield* render((context) {
                   return Column(
                     children: [
@@ -648,7 +648,7 @@ void main() {
             child: YieldBuilder(
               setup: (context, setState) sync* {
                 final s = context.read<AsyncSlot<String>>();
-                yield watch(s);
+                yield listen(s);
                 yield* render((context) {
                   return Column(
                     children: [

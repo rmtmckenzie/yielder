@@ -7,22 +7,22 @@ import 'package:analyzer/error/error.dart';
 
 import '../yielder_utils.dart';
 
-/// Reports `yield watch(...)` inside `YieldState.setup(BuildContext context)`,
-/// where `yield listen(other, () => ...)` is almost always intended instead.
-class AvoidWatchInYieldStateRule extends AnalysisRule {
+/// Reports `yield listen(...)` inside `YieldState.setup(...)`, where
+/// `yield effect(other, () => ...)` is almost always intended instead.
+class AvoidListenInYieldStateRule extends AnalysisRule {
   static const LintCode code = LintCode(
-    'yielder_avoid_watch_in_yield_state',
-    'Avoid yielding watch() inside YieldState.setup().',
+    'yielder_avoid_listen_in_yield_state',
+    'Avoid yielding listen() inside YieldState.setup().',
     correctionMessage:
-        'Use yield listen(listenable, () => ...) to react to another '
+        'Use yield effect(listenable, () => ...) to react to another '
         'Listenable without rebuilding the hosting YieldScope.',
   );
 
-  AvoidWatchInYieldStateRule()
+  AvoidListenInYieldStateRule()
       : super(
-          name: 'yielder_avoid_watch_in_yield_state',
+          name: 'yielder_avoid_listen_in_yield_state',
           description:
-              'Avoid watch() inside YieldState.setup(); prefer listen().',
+              'Avoid listen() inside YieldState.setup(); prefer effect().',
         );
 
   @override
@@ -40,21 +40,21 @@ class AvoidWatchInYieldStateRule extends AnalysisRule {
 class _Visitor extends SimpleAstVisitor<void> {
   _Visitor(this.rule);
 
-  final AvoidWatchInYieldStateRule rule;
+  final AvoidListenInYieldStateRule rule;
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
     if (classifySetupMethod(node) != SetupKind.yieldState) return;
     final body = node.body;
     if (body is! BlockFunctionBody) return;
-    body.block.accept(_WatchFinder(rule));
+    body.block.accept(_ListenFinder(rule));
   }
 }
 
-class _WatchFinder extends RecursiveAstVisitor<void> {
-  _WatchFinder(this.rule);
+class _ListenFinder extends RecursiveAstVisitor<void> {
+  _ListenFinder(this.rule);
 
-  final AvoidWatchInYieldStateRule rule;
+  final AvoidListenInYieldStateRule rule;
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
@@ -63,7 +63,7 @@ class _WatchFinder extends RecursiveAstVisitor<void> {
 
   @override
   void visitYieldStatement(YieldStatement node) {
-    if (isYieldWatchStatement(node)) {
+    if (isYieldListenStatement(node)) {
       rule.reportAtNode(node);
     }
     super.visitYieldStatement(node);

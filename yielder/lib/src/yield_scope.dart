@@ -30,8 +30,8 @@ sealed class Provide<T extends Object> {
   /// If the parent rebuilds [YieldScope] with a new [Provide.value] instance
   /// for the same `(T, tag)`, the scope updates its stored value in-place so
   /// subsequent `context.read<T>()` calls see the latest value. Note that
-  /// `context.read<T>()` is non-listening; use a [YieldState] + `watch(...)`
-  /// for reactive rebuilds.
+  /// `context.read<T>()` is non-listening; use `context.watch<T>()` or
+  /// `yield listen(...)` for reactive rebuilds.
   static Provide<T> value<T extends Object>(T value, {Object? tag}) =>
       _ValueProvide<T>(value, tag: tag);
 
@@ -66,24 +66,150 @@ final class _ValueProvide<T extends Object> extends Provide<T> {
   }
 }
 
-/// Internal [InheritedWidget] carrying the local `(Type, tag)` registry and a
-/// pointer to the nearest ancestor [_YieldScope] for parent-chain lookup.
-class _YieldScope extends InheritedWidget {
+/// Internal [InheritedModel] carrying the local `(Type, tag)` registry, a
+/// per-key version snapshot for reactive [Provide.value] updates, and a pointer
+/// to the nearest ancestor [_YieldScope] element for parent-chain lookup.
+class _YieldScope extends InheritedModel<(Type, Object?)> {
   const _YieldScope({
     required this.registry,
-    required this.parent,
+    required this.versions,
+    required this.parentElement,
     required super.child,
   });
 
   final Map<(Type, Object?), Object> registry;
-  final _YieldScope? parent;
+  final Map<(Type, Object?), int> versions;
+  final InheritedElement? parentElement;
 
   Object? lookup((Type, Object?) key) {
-    return registry[key] ?? parent?.lookup(key);
+    final local = registry[key];
+    if (local != null) return local;
+    final parentWidget = parentElement?.widget;
+    return parentWidget is _YieldScope ? parentWidget.lookup(key) : null;
   }
 
   @override
-  bool updateShouldNotify(_YieldScope oldWidget) => false;
+  InheritedModelElement<(Type, Object?)> createElement() =>
+      _YieldScopeElement(this);
+
+  @override
+  bool updateShouldNotify(_YieldScope oldWidget) =>
+      !identical(versions, oldWidget.versions);
+
+  @override
+  bool updateShouldNotifyDependent(
+    _YieldScope oldWidget,
+    Set<(Type, Object?)> dependencies,
+  ) {
+    for (final key in dependencies) {
+      if (versions[key] != oldWidget.versions[key]) return true;
+    }
+    return false;
+  }
+}
+
+final class _ScopeListenableSub {
+  const _ScopeListenableSub(this.listenable, this.unsubscribe);
+  final Listenable listenable;
+  final VoidCallback unsubscribe;
+}
+
+class _YieldScopeElement extends InheritedModelElement<(Type, Object?)> {
+  _YieldScopeElement(_YieldScope super.widget);
+
+  final Map<(Type, Object?), _ScopeListenableSub> _listenableSubs =
+      <(Type, Object?), _ScopeListenableSub>{};
+  final Set<(Type, Object?)> _dirtyListenableKeys = <(Type, Object?)>{};
+  Set<(Type, Object?)>? _activeDirtyListenableKeys;
+
+  void _ensureListening((Type, Object?) key, Listenable listenable) {
+    final existing = _listenableSubs[key];
+    if (existing != null && identical(existing.listenable, listenable)) {
+      return;
+    }
+    existing?.unsubscribe();
+    void onNotify() {
+      if (!mounted) return;
+      _dirtyListenableKeys.add(key);
+      markNeedsBuild();
+    }
+
+    listenable.addListener(onNotify);
+    _listenableSubs[key] = _ScopeListenableSub(
+      listenable,
+      () => listenable.removeListener(onNotify),
+    );
+  }
+
+  @override
+  void updateDependencies(Element dependent, Object? aspect) {
+    super.updateDependencies(dependent, aspect);
+    if (aspect is (Type, Object?)) {
+      final value = (widget as _YieldScope).registry[aspect];
+      if (value is Listenable) {
+        _ensureListening(aspect, value);
+      }
+    }
+  }
+
+  @override
+  void updated(covariant _YieldScope oldWidget) {
+    final current = widget as _YieldScope;
+    if (_listenableSubs.isNotEmpty &&
+        !identical(current.versions, oldWidget.versions)) {
+      for (final key in _listenableSubs.keys.toList()) {
+        if (current.versions[key] != oldWidget.versions[key]) {
+          final nextValue = current.registry[key];
+          if (nextValue is Listenable) {
+            _ensureListening(key, nextValue);
+          } else {
+            _listenableSubs.remove(key)?.unsubscribe();
+          }
+        }
+      }
+    }
+    super.updated(oldWidget);
+  }
+
+  @override
+  void performRebuild() {
+    final dirty = _dirtyListenableKeys.isEmpty
+        ? null
+        : Set<(Type, Object?)>.of(_dirtyListenableKeys);
+    _dirtyListenableKeys.clear();
+    super.performRebuild();
+    if (dirty != null) {
+      _activeDirtyListenableKeys = dirty;
+      try {
+        notifyClients(widget as _YieldScope);
+      } finally {
+        _activeDirtyListenableKeys = null;
+      }
+    }
+  }
+
+  @override
+  void notifyDependent(covariant _YieldScope oldWidget, Element dependent) {
+    final dirty = _activeDirtyListenableKeys;
+    if (dirty != null) {
+      final dependencies = getDependencies(dependent) as Set<(Type, Object?)>?;
+      if (dependencies == null || dependencies.any(dirty.contains)) {
+        dependent.didChangeDependencies();
+      }
+      return;
+    }
+    super.notifyDependent(oldWidget, dependent);
+  }
+
+  @override
+  void unmount() {
+    for (final sub in _listenableSubs.values) {
+      sub.unsubscribe();
+    }
+    _listenableSubs.clear();
+    _dirtyListenableKeys.clear();
+    super.unmount();
+  }
 }
 
 /// Mounts a list of [Provide] descriptors in order and exposes them to [child]
@@ -131,38 +257,23 @@ class YieldScope extends YieldWidget<YieldScope> {
   }
 }
 
-/// Non-listening dependency lookup extensions on [BuildContext].
+/// Dependency lookup extensions on [BuildContext].
 extension YieldContextExt on BuildContext {
-  /// Returns the nearest provided instance of type [T] (and optional [tag]).
+  /// Returns the nearest provided instance of type [T] (and optional [tag])
+  /// without subscribing to updates.
   ///
   /// Throws a descriptive [FlutterError] if no ancestor [YieldScope] or
   /// [YieldWidget] provides `(T, tag)`.
   T read<T extends Object>({Object? tag}) {
     final value = maybeRead<T>(tag: tag);
     if (value == null) {
-      final tagSuffix = tag == null ? '' : ' (tag: $tag)';
-      throw FlutterError.fromParts(<DiagnosticsNode>[
-        ErrorSummary(
-          'No provider of type $T$tagSuffix found in the widget tree.',
-        ),
-        ErrorDescription(
-          'context.read<$T>($tagSuffix) was called from $widget, but no '
-          'ancestor YieldScope or YieldWidget provides an instance of '
-          '$T$tagSuffix.',
-        ),
-        ErrorHint(
-          'Ensure a YieldScope with Provide.create<$T>(...) / '
-          'Provide.value<$T>(...) or a YieldWidget yielding '
-          'provide<$T>(...) / provideValue<$T>(...) is an ancestor '
-          'of this widget.',
-        ),
-      ]);
+      _throwMissingProvider<T>(this, method: 'read', tag: tag);
     }
     return value;
   }
 
-  /// Returns the nearest provided instance of type [T] (and optional [tag]),
-  /// or `null` if absent.
+  /// Returns the nearest provided instance of type [T] (and optional [tag])
+  /// without subscribing to updates, or `null` if absent.
   T? maybeRead<T extends Object>({Object? tag}) {
     final key = (T, tag);
     final self = this;
@@ -172,6 +283,50 @@ extension YieldContextExt on BuildContext {
     }
     final scope = getInheritedWidgetOfExactType<_YieldScope>();
     return scope?.lookup(key) as T?;
+  }
+
+  /// Returns the nearest provided instance of type [T] (and optional [tag])
+  /// and subscribes this widget to rebuild when either:
+  /// - a [Provide.value] for `(T, tag)` is updated in an ancestor [YieldScope],
+  ///   or
+  /// - the provided instance is a [Listenable] (such as a [YieldState] or
+  ///   [ChangeNotifier]) and notifies its listeners.
+  ///
+  /// Must be called inside `build(...)` / `render(...)`, never inside `setup()`.
+  /// Throws a descriptive [FlutterError] if no ancestor [YieldScope] or
+  /// [YieldWidget] provides `(T, tag)`.
+  T watch<T extends Object>({Object? tag}) {
+    final value = maybeWatch<T>(tag: tag);
+    if (value == null) {
+      _throwMissingProvider<T>(this, method: 'watch', tag: tag);
+    }
+    return value;
+  }
+
+  /// Like [watch], but returns `null` if no ancestor [YieldScope] or
+  /// [YieldWidget] provides `(T, tag)`.
+  T? maybeWatch<T extends Object>({Object? tag}) {
+    final key = (T, tag);
+    final self = this;
+    if (self is _YieldElement) {
+      final local = self._provided[key];
+      if (local != null) {
+        self._watchLocal(key, local);
+        return local as T;
+      }
+    }
+
+    var element = getElementForInheritedWidgetOfExactType<_YieldScope>();
+    while (element != null) {
+      final scope = element.widget as _YieldScope;
+      final value = scope.registry[key];
+      if (value != null) {
+        dependOnInheritedElement(element, aspect: key);
+        return value as T;
+      }
+      element = scope.parentElement;
+    }
+    return null;
   }
 
   /// Returns this [BuildContext] as a [TickerProvider], asserting in debug
@@ -185,4 +340,28 @@ extension YieldContextExt on BuildContext {
     );
     return this as TickerProvider;
   }
+}
+
+Never _throwMissingProvider<T extends Object>(
+  BuildContext context, {
+  required String method,
+  Object? tag,
+}) {
+  final tagSuffix = tag == null ? '' : ' (tag: $tag)';
+  throw FlutterError.fromParts(<DiagnosticsNode>[
+    ErrorSummary(
+      'No provider of type $T$tagSuffix found in the widget tree.',
+    ),
+    ErrorDescription(
+      'context.$method<$T>($tagSuffix) was called from ${context.widget}, but '
+      'no ancestor YieldScope or YieldWidget provides an instance of '
+      '$T$tagSuffix.',
+    ),
+    ErrorHint(
+      'Ensure a YieldScope with Provide.create<$T>(...) / '
+      'Provide.value<$T>(...) or a YieldWidget yielding '
+      'provide<$T>(...) / provideValue<$T>(...) is an ancestor '
+      'of this widget.',
+    ),
+  ]);
 }

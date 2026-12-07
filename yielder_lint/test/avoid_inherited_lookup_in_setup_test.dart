@@ -159,5 +159,51 @@ final List<Provide<Object>> providers = [
         [harness.lint(141, 13)],
       );
     });
+
+    test('flags context.watch() and context.maybeWatch() in setup()', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    context.watch<String>();
+    context.maybeWatch<int>();
+    yield* build((context, props) => const SizedBox.shrink());
+  }
+}
+''',
+        [
+          harness.lint(245, 23),
+          harness.lint(274, 25),
+        ],
+      );
+    });
+
+    test('allows context.watch() inside yield* build(...)', () async {
+      await harness.assertNoDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    yield* build((context, props) {
+      context.watch<String>();
+      context.maybeWatch<int>();
+      return const SizedBox.shrink();
+    });
+  }
+}
+''',
+      );
+    });
   });
 }

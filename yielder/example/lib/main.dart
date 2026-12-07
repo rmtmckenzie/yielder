@@ -6,6 +6,7 @@ import 'examples/animation_example.dart';
 import 'examples/async_slot_example.dart';
 import 'examples/counter_example.dart';
 import 'examples/props_and_lifecycle_example.dart';
+import 'examples/reactive_graph_example.dart';
 import 'examples/scope_and_state_example.dart';
 
 void main() {
@@ -34,6 +35,10 @@ final _examples = <_ExampleEntry>[
   _ExampleEntry(
     title: 'Scope & State',
     builder: (_) => const ScopeAndStateExample(),
+  ),
+  _ExampleEntry(
+    title: 'Reactive Graph',
+    builder: (_) => const ReactiveGraphExample(),
   ),
   _ExampleEntry(
     title: 'AsyncSlot',

@@ -77,6 +77,8 @@ class _LookupVisitor extends RecursiveAstVisitor<void> {
   static const _contextDependMethods = <String>{
     'dependOnInheritedWidgetOfExactType',
     'dependOnInheritedElement',
+    'watch',
+    'maybeWatch',
   };
 
   /// Flutter `*.of(context)` APIs that use `findAncestorStateOfType` (non-

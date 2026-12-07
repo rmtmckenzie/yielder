@@ -131,7 +131,7 @@ class MyWidget extends YieldWidget<MyWidget> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final controller = context.read<TextEditingController>();
-    yield watch(controller);
+    yield listen(controller);
     yield* build((context, props) => const SizedBox.shrink());
   }
 }

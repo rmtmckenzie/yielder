@@ -57,20 +57,16 @@ final tree = YieldScope(
   child: const CartView(),
 );
 
-class CartView extends YieldWidget<CartView> {
+class CartView extends StatelessWidget {
   const CartView({super.key});
 
   @override
-  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    final cart = context.read<CartState>();
-    yield watch(cart);
-
-    yield* build((context, props) {
-      return GestureDetector(
-        onTap: cart.addItem,
-        child: Text('Items: ${cart.items}'),
-      );
-    });
+  Widget build(BuildContext context) {
+    final cart = context.watch<CartState>();
+    return GestureDetector(
+      onTap: cart.addItem,
+      child: Text('Items: ${cart.items}'),
+    );
   }
 }
 ```
@@ -80,10 +76,10 @@ class CartView extends YieldWidget<CartView> {
 | Directive | Usage | Behavior |
 | --- | --- | --- |
 | `onDispose(cb)` | `yield onDispose(...)` | Runs `cb` in reverse (LIFO) order on unmount or partial-setup failure. |
-| `watch(listenable)` | `yield watch(...)` | Rebuilds the owning widget when `listenable` notifies; removes listener on unmount. |
-| `listen(listenable, fn)` | `yield listen(a, fn)` | Runs `fn` when `listenable` notifies without rebuilding the host; removes listener on unmount. |
+| `listen(listenable, {select, equals})` | `yield listen(...)` | Rebuilds the owning widget when `listenable` notifies (or when the `select`ed value changes); removes listener on unmount. |
+| `effect(listenable, fn, {select, equals})` | `yield effect(a, fn)` | Runs `fn` when `listenable` notifies (or when the `select`ed value changes) without rebuilding the host; removes listener on unmount. |
 | `onUpdate(cb)` | `yield onUpdate(...)` | Instance method on `YieldWidget<W>`: invoked with typed `(oldProps, newProps)` on parent updates. |
-| `provide<T>(value)` | `yield provide(s)` | Exposes `value` under type `T`; if it is a `YieldState`, also runs `setup(context)` and schedules `dispose()` on unmount. |
+| `provide<T>(value)` | `yield provide(s)` | Exposes `value` under type `T`; if it is a `YieldState`, also runs `setup(scope)` and schedules `dispose()` on unmount. |
 | `provideValue<T>(value)` | `yield provideValue<T>(v)` | Exposes `value` under type `T` without setup or disposal. |
 | `build(builder)` | `yield* build(...)` | Instance method on `YieldWidget<W>`: registers the render closure with typed `(context, props)`. |
 | `render(builder)` | `yield* render(...)` | Top-level directive for `YieldBuilder` (or prop-less widgets): registers `(context) => Widget`. |
@@ -92,13 +88,10 @@ class CartView extends YieldWidget<CartView> {
 
 - **`AsyncSlot<T>` & `AsyncState<T>`**: `YieldState` managing sealed `AsyncLoading({this.previous})` / `AsyncData` / `AsyncError` states with automatic stale-response and post-disposal protection. During a refresh, `AsyncLoading.previous` holds the last resolved value so UIs can render stale-while-revalidate views (`case AsyncLoading(:final previous) when previous != null:`).
 - **`YieldTickerMixin<W>` & `YieldBuilder.ticker`**: Provides a `TickerProvider` via `vsyncOf(context)` (or `context as TickerProvider` in `YieldBuilder.ticker`) with `TickerMode.getValuesNotifier` support and debug active-ticker unmount assertions.
-- **Tagged Providers (Multiple Instances of the Same Type)**: Pass an optional `tag:` (`String`, `Enum`, etc.) to `Provide.create`, `Provide.value`, `provide`, `provideValue`, `context.read`, and `context.maybeRead`:
-  ```dart
-  yield provide<ApiClient>(AuthApiClient(), tag: 'auth');
-  yield provide<ApiClient>(BillingApiClient(), tag: 'billing');
-  final auth = context.read<ApiClient>(tag: 'auth');
-  ```
-- **Hot Reload Note**: `setup()` runs once on mount and is intentionally preserved across hot reloads (re-running only `build(...)` / `render(...)`). Adding new `watch`/`provide`/`onDispose` directives in `setup()` requires a hot restart or remount.
+- **Tagged Providers & Reactive Lookups**: Pass an optional `tag:` (`String`, `Enum`, etc.) to `Provide.create`, `Provide.value`, `provide`, `provideValue`, `context.read`, `context.maybeRead`, `context.watch`, and `context.maybeWatch`. Inside `build()`, `context.watch<T>()` subscribes reactively to both `Provide.value` updates and `Listenable`/`YieldState` notifications (including inside `const` widgets and plain `StatelessWidget`s).
+- **Push-Pull Derived State (`YieldValue<T>`, `Computed<T>`, `batch`)**: Use `YieldValue<T>` for fine-grained reactive cells (`.update(...)`, `.toggle()`, `.increment()` / `.decrement()`) and `Computed<T>` (via `(a, b).computed((a, b) => ...)` or `[a, b].computed(() => ...)`) for lazy, memoized, glitch-free diamond dependency graphs. Group multi-field mutations with `batch(() { ... })`. Optional postfix `.yieldValue` is available via `import 'package:yielder/extensions.dart';`.
+- **Widget-Free Unit Testing (`YieldReader` & `YieldContainer`)**: `YieldState.setup(YieldReader scope)` is decoupled from `BuildContext`, so states with cross-state dependencies can be mounted and tested directly in unit tests using `YieldContainer`.
+- **Hot Reload Note**: `setup()` runs once on mount and is intentionally preserved across hot reloads (re-running only `build(...)` / `render(...)`). Adding new `listen`/`effect`/`provide`/`onDispose` directives in `setup()` requires a hot restart or remount.
 
 ## Example App
 

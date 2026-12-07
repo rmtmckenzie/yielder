@@ -16,13 +16,14 @@ plugins:
 | Rule | Quick Fix | Description |
 | --- | --- | --- |
 | `yielder_undisposed_resource` | Inserts `yield onDispose(<var>.<dispose\|cancel\|close\|remove>);` | Flags controllers (`ChangeNotifier` subtypes like `AnimationController`, `TextEditingController`, `ScrollController`, `FocusNode`, `ValueNotifier`, `YieldState`), `StreamSubscription`, `StreamController`/`Sink`, `Timer`, `Ticker`, and `OverlayEntry` created in `setup()` without disposal or `yield provide(...)`. |
-| `yielder_avoid_inherited_lookup_in_setup` | — | Flags `Theme.of(context)`, `MediaQuery.of(context)` / `MediaQuery.sizeOf(context)`, `Navigator.of(context)`, `context.dependOnInheritedWidgetOfExactType()`, etc. called directly inside `setup()` instead of inside `yield* build(...)`. |
+| `yielder_avoid_inherited_lookup_in_setup` | — | Flags `Theme.of(context)`, `MediaQuery.of(context)` / `MediaQuery.sizeOf(context)`, `context.watch<T>()`, `context.dependOnInheritedWidgetOfExactType()`, etc. called directly inside `setup()` instead of inside `yield* build(...)`. |
 | `yielder_missing_or_duplicate_build` | — | Flags `YieldWidget.setup()` / `YieldBuilder(setup: ...)` that omit `yield* build(...)` or yield `build(...)` more than once. |
-| `yielder_avoid_watch_in_yield_state` | — | Flags `yield watch(...)` inside `YieldState.setup()`, where `yield listen(...)` is almost always intended instead. |
+| `yielder_avoid_listen_in_yield_state` | — | Flags `yield listen(...)` inside `YieldState.setup()`, where `yield effect(...)` is almost always intended instead. |
 | `yielder_missing_ticker_mixin` | Adds `with YieldTickerMixin<W>` | Flags creating an `AnimationController` inside a `YieldWidget` that does not mix in `YieldTickerMixin`. |
 | `yielder_prefer_props_in_build` | Replaces with `props.<member>` (or `${props.<member>}`) | Flags accessing widget fields/methods via `this` inside `yield* build(...)`, which captures the initial widget instance instead of the latest `props`. |
 | `yielder_invalid_set_state` | — | Flags calling `setState()` synchronously inside `build()`/`render()`, `onDispose()`, or at the top level of `setup()`. |
 | `yielder_avoid_outer_capture_in_yield_builder` | — | Flags capturing non-const outer variables or widget fields inside `YieldBuilder.setup()`, which freeze across parent rebuilds. |
+| `yielder_unlistened_in_build` | Inserts `yield listen(<var>);` | Flags local `YieldValue` or `Computed` variables read in `build()`/`render()` without `yield listen(...)`. |
 
 ## Running Tests
 

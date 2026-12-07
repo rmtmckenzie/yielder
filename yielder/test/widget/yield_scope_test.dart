@@ -18,7 +18,7 @@ class _CartState extends YieldState {
   int streamEvents = 0;
 
   @override
-  Iterable<YieldItem> setup(BuildContext context) sync* {
+  Iterable<YieldItem> setup(YieldReader scope) sync* {
     final timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
       timerTicks++;
     });
@@ -49,10 +49,10 @@ class _CheckoutState extends YieldState {
   int syncedItems = 0;
 
   @override
-  Iterable<YieldItem> setup(BuildContext context) sync* {
-    final cart = context.read<_CartState>();
+  Iterable<YieldItem> setup(YieldReader scope) sync* {
+    final cart = scope.read<_CartState>();
     syncedItems = cart.items;
-    yield listen(cart, () {
+    yield effect(cart, () {
       setState(() => syncedItems = cart.items);
     });
   }
@@ -82,7 +82,7 @@ class _CartWatcher extends YieldWidget<_CartWatcher> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final cart = context.read<_CartState>();
-    yield watch(cart);
+    yield listen(cart);
 
     yield* build((context, props) {
       props.onBuild();
@@ -112,7 +112,7 @@ class _CheckoutWatcher extends YieldWidget<_CheckoutWatcher> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final checkout = context.read<_CheckoutState>();
-    yield watch(checkout);
+    yield listen(checkout);
     yield* build(
       (context, props) => Text('checkout:${checkout.syncedItems}'),
     );
@@ -420,7 +420,7 @@ void main() {
       await streamController.close();
     });
 
-    testWidgets('cross-state listen updates dependent YieldState without rebuilding scope', (tester) async {
+    testWidgets('cross-state effect updates dependent YieldState without rebuilding scope', (tester) async {
       final streamController = StreamController<int>.broadcast();
       late _CartState cartRef;
       var scopeChildBuilds = 0;
@@ -715,5 +715,257 @@ void main() {
 
       expect(tester.takeException(), isA<AssertionError>());
     });
+
+    testWidgets('listen with select and equals only rebuilds when selected slice changes', (tester) async {
+      final state = _MultiFieldState();
+      var builds = 0;
+
+      await tester.pumpWidget(
+        _wrap(
+          YieldBuilder(
+            setup: (context, setState) sync* {
+              yield listen(
+                state,
+                select: () => (state.count, state.tag),
+              );
+              yield* render((_) {
+                builds++;
+                return Text('${state.count}:${state.tag}:${state.ignored}');
+              });
+            },
+          ),
+        ),
+      );
+
+      expect(builds, 1);
+      expect(find.text('0:a:0'), findsOneWidget);
+
+      // Mutating unselected field does not trigger rebuild.
+      state.bumpIgnored();
+      await tester.pump();
+      expect(builds, 1);
+
+      // Mutating selected field triggers rebuild.
+      state.bumpCount();
+      await tester.pump();
+      expect(builds, 2);
+      expect(find.text('1:a:1'), findsOneWidget);
+
+      // Custom equals: case-insensitive comparison.
+      var customBuilds = 0;
+      await tester.pumpWidget(
+        _wrap(
+          YieldBuilder(
+            key: const ValueKey('custom-equals'),
+            setup: (context, setState) sync* {
+              yield listen(
+                state,
+                select: () => state.tag,
+                equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+              );
+              yield* render((_) {
+                customBuilds++;
+                return Text(state.tag);
+              });
+            },
+          ),
+        ),
+      );
+
+      expect(customBuilds, 1);
+      state.setTag('A'); // equal case-insensitively
+      await tester.pump();
+      expect(customBuilds, 1);
+
+      state.setTag('B');
+      await tester.pump();
+      expect(customBuilds, 2);
+      expect(find.text('B'), findsOneWidget);
+
+      state.dispose();
+    });
+
+    testWidgets('context.watch reactively updates const descendants for Provide.value without rebuilding siblings', (tester) async {
+      var currencyBuilds = 0;
+      var localeBuilds = 0;
+
+      // Reuse the exact same child widget instance (simulating a `const`
+      // subtree) so parent rebuilds cannot reach descendants directly.
+      final subtree = Column(
+        children: [
+          _ConstTagWatcher(
+            tag: #currency,
+            onBuild: () => currencyBuilds++,
+          ),
+          _ConstTagWatcher(
+            tag: #locale,
+            onBuild: () => localeBuilds++,
+          ),
+          const _ConstCurrencyText(),
+        ],
+      );
+
+      Widget buildTree(String currency) {
+        return _wrap(
+          YieldScope(
+            providers: [
+              Provide.value<String>(currency, tag: #currency),
+              Provide.value<String>('en_US', tag: #locale),
+            ],
+            child: subtree,
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildTree('USD'));
+      expect(find.text('currency:USD'), findsOneWidget);
+      expect(currencyBuilds, 1);
+      expect(localeBuilds, 1);
+
+      await tester.pumpWidget(buildTree('EUR'));
+      expect(find.text('currency:EUR'), findsOneWidget);
+      expect(currencyBuilds, 2);
+      // Sibling watching #locale was NOT notified when #currency changed.
+      expect(localeBuilds, 1);
+    });
+
+    testWidgets('context.watch lazily subscribes to Listenable/YieldState in const StatelessWidget', (tester) async {
+      final streamController = StreamController<int>.broadcast();
+      late _CartState cartRef;
+      var siblingBuilds = 0;
+
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [
+              Provide.create<_CartState>((_) {
+                cartRef = _CartState(
+                  events: streamController.stream,
+                  disposalLog: <String>[],
+                );
+                return cartRef;
+              }),
+            ],
+            child: Column(
+              children: [
+                const _StatelessCartText(),
+                _StaticSibling(onBuild: () => siblingBuilds++),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('stateless-cart:0'), findsOneWidget);
+      expect(siblingBuilds, 1);
+
+      cartRef.addItem();
+      await tester.pump();
+
+      expect(find.text('stateless-cart:1'), findsOneWidget);
+      expect(siblingBuilds, 1);
+
+      await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+      await streamController.close();
+    });
+
+    testWidgets('context.watch works across nested shadowed YieldScopes', (tester) async {
+      Widget buildTree(String currency) {
+        return _wrap(
+          YieldScope(
+            providers: [
+              Provide.value<String>(currency, tag: #currency),
+              Provide.value<_ApiClient>(_RealApiClient()),
+            ],
+            child: YieldScope(
+              providers: [
+                Provide.value<_ApiClient>(_MockApiClient()),
+              ],
+              child: const _NestedScopeWatcher(),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildTree('USD'));
+      expect(find.text('mock:USD:none'), findsOneWidget);
+
+      await tester.pumpWidget(buildTree('JPY'));
+      expect(find.text('mock:JPY:none'), findsOneWidget);
+    });
+
+    testWidgets('context.watch called inside setup() throws FlutterError', (tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          YieldScope(
+            providers: [Provide.value<String>('hello')],
+            child: YieldBuilder(
+              setup: (context, setState) sync* {
+                context.watch<String>();
+                yield* render((_) => const SizedBox.shrink());
+              },
+            ),
+          ),
+        ),
+      );
+
+      final exception = tester.takeException();
+      expect(exception, isA<FlutterError>());
+      expect(exception.toString(), contains('setup()'));
+    });
   });
+}
+
+class _MultiFieldState extends YieldState {
+  int count = 0;
+  String tag = 'a';
+  int ignored = 0;
+
+  void bumpCount() => setState(() => count++);
+  void setTag(String next) => setState(() => tag = next);
+  void bumpIgnored() => setState(() => ignored++);
+}
+
+class _ConstCurrencyText extends StatelessWidget {
+  const _ConstCurrencyText();
+
+  @override
+  Widget build(BuildContext context) {
+    return Text('currency:${context.watch<String>(tag: #currency)}');
+  }
+}
+
+class _ConstTagWatcher extends StatelessWidget {
+  const _ConstTagWatcher({required this.tag, required this.onBuild});
+
+  final Object tag;
+  final VoidCallback onBuild;
+
+  @override
+  Widget build(BuildContext context) {
+    onBuild();
+    return Text(context.watch<String>(tag: tag));
+  }
+}
+
+class _StatelessCartText extends StatelessWidget {
+  const _StatelessCartText();
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = context.watch<_CartState>();
+    return Text('stateless-cart:${cart.items}');
+  }
+}
+
+class _NestedScopeWatcher extends StatelessWidget {
+  const _NestedScopeWatcher();
+
+  @override
+  Widget build(BuildContext context) {
+    final api = context.watch<_ApiClient>().name;
+    final currency = context.watch<String>(tag: #currency);
+    final missing = context.maybeWatch<String>(tag: #missing) ?? 'none';
+    return Text('$api:$currency:$missing');
+  }
 }

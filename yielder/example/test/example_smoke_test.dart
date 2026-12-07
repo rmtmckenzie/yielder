@@ -42,14 +42,34 @@ void main() {
     await tester.tap(find.text('+').first);
     await tester.pump();
     expect(find.text('Items in cart: 2'), findsOneWidget);
-    expect(find.textContaining('listen() updates: 1 (USD / en_US'), findsOneWidget);
+    expect(find.textContaining('effect() updates: 1 (USD / en_US'), findsOneWidget);
 
     await tester.tap(find.text('Switch Currency (USD)'));
     await tester.pump();
     expect(find.textContaining('(EUR / en_US'), findsOneWidget);
     expect(find.textContaining('Outer scope: Standard'), findsOneWidget);
 
-    // 4. AsyncSlot
+    // 4. Reactive Graph
+    await tester.tap(find.text('Reactive Graph'));
+    await tester.pump();
+    expect(find.textContaining('Matches (5):'), findsOneWidget);
+    expect(find.textContaining('Filter recomputes: 1 | Selected: none'), findsOneWidget);
+
+    // Selecting an item must NOT recompute the filter.
+    await tester.tap(find.text('Running Shoes'));
+    await tester.pump();
+    expect(find.textContaining('Filter recomputes: 1 | Selected: p1'), findsOneWidget);
+
+    // Diamond graph + early bailout.
+    expect(find.text('Price: \$10 -> Total (+10% tax): \$11.00'), findsOneWidget);
+    expect(find.text('total computes: 1 | shippingLabel computes: 1'), findsOneWidget);
+    await tester.tap(find.text('+\$10'));
+    await tester.pump();
+    expect(find.text('Price: \$20 -> Total (+10% tax): \$22.00'), findsOneWidget);
+    // shippingLabel bailed out (still < $50).
+    expect(find.text('total computes: 2 | shippingLabel computes: 1'), findsOneWidget);
+
+    // 5. AsyncSlot
     await tester.tap(find.text('AsyncSlot'));
     await tester.pump();
     expect(find.text('Status: Loading...'), findsOneWidget);

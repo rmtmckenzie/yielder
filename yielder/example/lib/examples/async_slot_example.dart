@@ -90,7 +90,7 @@ class _AsyncStatusBanner extends YieldWidget<_AsyncStatusBanner> {
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     final slot = context.read<AsyncSlot<String>>();
-    yield watch(slot);
+    yield listen(slot);
 
     yield* build((context, props) {
       return switch (slot.state) {
