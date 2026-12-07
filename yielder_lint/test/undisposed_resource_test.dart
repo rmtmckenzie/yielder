@@ -398,5 +398,26 @@ class MyWidget extends YieldWidget<MyWidget> {
       expect(fixed, contains('yield provide(slot);'));
       expect(fixed, isNot(contains('provideValue')));
     });
+
+    test('allows YieldState resources registered with own() and ownWith()', () async {
+      await harness.assertNoDiagnostics(
+        r'''
+import 'dart:async';
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyState extends YieldState {
+  @override
+  Iterable<YieldItem> setup(YieldReader scope) sync* {
+    final c = own(TextEditingController());
+    final f = FocusNode();
+    own(f);
+    final t = Timer(Duration.zero, () {});
+    ownWith(t, (timer) {});
+  }
+}
+''',
+      );
+    });
   });
 }

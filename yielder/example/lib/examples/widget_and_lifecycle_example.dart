@@ -147,16 +147,11 @@ class WidgetAndLifecycleExample extends YieldWidget<WidgetAndLifecycleExample> {
   }
 }
 
-class _LimitWatcher extends YieldWidget<_LimitWatcher> {
-  const _LimitWatcher({
-    required this.counter,
-    required this.limit,
-    required this.onLimitExceeded,
-  });
-
-  final YieldValue<int> counter;
-  final int limit;
-  final void Function(int value, int limit) onLimitExceeded;
+class const _LimitWatcher({
+  required final YieldValue<int> counter,
+  required final int limit,
+  required final void Function(int value, int limit) onLimitExceeded,
+}) extends YieldWidget<_LimitWatcher> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
@@ -180,10 +175,8 @@ class _LimitWatcher extends YieldWidget<_LimitWatcher> {
   }
 }
 
-class _GreetingBanner extends YieldWidget<_GreetingBanner> {
-  const _GreetingBanner({required this.name});
-
-  final String name;
+class const _GreetingBanner({required final String name})
+    extends YieldWidget<_GreetingBanner> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
@@ -218,10 +211,8 @@ class _GreetingBanner extends YieldWidget<_GreetingBanner> {
   }
 }
 
-class _LiveTickerCard extends YieldWidget<_LiveTickerCard> {
-  const _LiveTickerCard({required this.onDisposed});
-
-  final ValueChanged<String> onDisposed;
+class const _LiveTickerCard({required final ValueChanged<String> onDisposed})
+    extends YieldWidget<_LiveTickerCard> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {

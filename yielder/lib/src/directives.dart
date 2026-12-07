@@ -147,8 +147,10 @@ final class _ProvideAsyncComputedItem<T extends Object> extends YieldItem {
   final Future<T> Function(YieldWatchScope scope, CancelToken token) compute;
   final Object? tag;
 
-  _ScopedAsyncComputed<T> _createCell(_ScopeLookup lookup) =>
-      _ScopedAsyncComputed<T>(lookup, compute);
+  _ScopedAsyncComputed<T> _createCell(
+    _ScopeLookup lookup, {
+    YieldObserver? observer,
+  }) => _ScopedAsyncComputed<T>(lookup, compute, observer: observer);
 }
 
 final class _BuildItem extends YieldItem {
@@ -240,6 +242,31 @@ YieldItem provideAsyncComputed<T extends Object>(
   Future<T> Function(YieldWatchScope scope, CancelToken token) compute, {
   Object? tag,
 }) => _ProvideAsyncComputedItem<T>(AsyncState<T>, compute, tag: tag);
+
+/// Exposes [value] to descendants under the compile-time typed [key].
+///
+/// If [value] is a [YieldState], its [YieldState.setup] is mounted and its
+/// [YieldState.dispose] is scheduled on unmount.
+YieldItem provideKey<T extends Object>(YieldKey<T> key, T value) =>
+    provide<T>(value, tag: key);
+
+/// Exposes [value] to descendants under the compile-time typed [key] without
+/// running setup or disposing it on unmount.
+YieldItem provideValueKey<T extends Object>(YieldKey<T> key, T value) =>
+    provideValue<T>(value, tag: key);
+
+/// Exposes a derived, glitch-free push-pull computed value under [key].
+YieldItem provideComputedKey<T extends Object>(
+  YieldKey<T> key,
+  T Function(YieldWatchScope scope) compute, {
+  bool Function(T previous, T next)? equals,
+}) => provideComputed<T>(compute, tag: key, equals: equals);
+
+/// Exposes an asynchronous derived value under [key].
+YieldItem provideAsyncComputedKey<T extends Object>(
+  YieldKey<AsyncState<T>> key,
+  Future<T> Function(YieldWatchScope scope, CancelToken token) compute,
+) => provideAsyncComputed<T>(compute, tag: key);
 
 /// Registers a repeating render closure that does not depend on widget fields
 /// (for example inside [YieldBuilder] or field-less [YieldWidget]s).

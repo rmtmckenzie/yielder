@@ -48,6 +48,8 @@ void main() {
     expect(find.textContaining('Nested VIP scope: VIP'), findsOneWidget);
     expect(find.textContaining('Widget-scoped: VIP'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('+').first);
+    await tester.pump();
     await tester.tap(find.text('+').first);
     await tester.pump();
     expect(find.text('Items in cart: 2'), findsOneWidget);
@@ -101,7 +103,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     expect(find.text('Items: 2 | Total: EUR 18.00'), findsOneWidget);
 
-    // 7. Animation
+    // 7. Observer & Store
+    await tester.tap(find.text('Observer & Store'));
+    await tester.pump();
+    expect(find.text('Yielder Demo — Store value: 0'), findsOneWidget);
+    await tester.tap(find.text('Increment'));
+    await tester.pump();
+    expect(find.text('Yielder Demo — Store value: 1'), findsOneWidget);
+    expect(find.textContaining('store increment: 0 -> 1'), findsOneWidget);
+    await tester.tap(find.text('Capture Snapshot'));
+    await tester.pump();
+    expect(find.textContaining('Snapshot:'), findsOneWidget);
+
+    // 8. Pool Eviction
+    await tester.tap(find.text('Pool Eviction'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('Loaded: User u1 (fetch #1)'), findsOneWidget);
+    await tester.tap(find.text('Unmount Viewer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Cached keys (0): (none)'), findsOneWidget);
+
+    // 9. Animation
     await tester.tap(find.text('Animation'));
     await tester.pump();
     expect(find.text('Progress: 0%'), findsOneWidget);

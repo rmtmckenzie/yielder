@@ -197,21 +197,32 @@ class YieldBuilder extends YieldWidget<YieldBuilder> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {}
 }
 
+class YieldKey<T extends Object> {
+  const YieldKey([this.debugLabel]);
+  final String? debugLabel;
+}
+
 sealed class Provide<T extends Object> {
   const Provide._();
   static Provide<T> create<T extends Object>(T Function(BuildContext context) create, {Object? tag}) => throw UnimplementedError();
   static Provide<T> value<T extends Object>(T value, {Object? tag}) => throw UnimplementedError();
+  static Provide<T> key<T extends Object>(YieldKey<T> key, T Function(BuildContext context) create) => throw UnimplementedError();
+  static Provide<T> valueKey<T extends Object>(YieldKey<T> key, T value) => throw UnimplementedError();
 }
 
 abstract interface class YieldReader {
   T read<T extends Object>({Object? tag});
   T? maybeRead<T extends Object>({Object? tag});
+  T readKey<T extends Object>(YieldKey<T> key);
+  T? maybeReadKey<T extends Object>(YieldKey<T> key);
 }
 
 abstract class YieldState extends ChangeNotifier {
   Iterable<YieldItem> setup(YieldReader scope) sync* {}
+  T own<T extends ChangeNotifier>(T resource) => resource;
+  T ownWith<T>(T resource, void Function(T resource) dispose) => resource;
   YieldItem effect<R>(Listenable listenable, VoidCallback callback, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
-  void setState([VoidCallback? fn]) {}
+  void setState([VoidCallback? fn, String? action]) {}
 }
 
 class AsyncSlot<T> extends YieldState implements ValueListenable<Object> {
@@ -248,8 +259,13 @@ mixin YieldTickerMixin<W extends YieldWidget<W>> on YieldWidget<W> {
 extension YieldContextExt on BuildContext {
   T read<T extends Object>({Object? tag}) => throw UnimplementedError();
   T? maybeRead<T extends Object>({Object? tag}) => null;
+  T readKey<T extends Object>(YieldKey<T> key) => throw UnimplementedError();
+  T? maybeReadKey<T extends Object>(YieldKey<T> key) => null;
   T watch<T extends Object>({Object? tag}) => throw UnimplementedError();
   T? maybeWatch<T extends Object>({Object? tag}) => null;
+  T watchKey<T extends Object>(YieldKey<T> key) => throw UnimplementedError();
+  T? maybeWatchKey<T extends Object>(YieldKey<T> key) => null;
+  YieldReader get reader => throw UnimplementedError();
   TickerProvider get vsync => throw UnimplementedError();
 }
 ''');

@@ -122,6 +122,14 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
       YieldContextExt(this).maybeRead<T>(tag: tag);
 
   @override
+  T readKey<T extends Object>(YieldKey<T> key) =>
+      YieldContextExt(this).readKey<T>(key);
+
+  @override
+  T? maybeReadKey<T extends Object>(YieldKey<T> key) =>
+      YieldContextExt(this).maybeReadKey<T>(key);
+
+  @override
   Object? lookupRaw((Type, Object?) key) {
     final local = _provided[key];
     if (local != null) return local;
@@ -167,6 +175,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
   Map<(Type, Object?), int> _versionsSnapshot = const <(Type, Object?), int>{};
   final Set<(Type, Object?)> _selfWatchedKeys = <(Type, Object?)>{};
   Widget Function(BuildContext context, Object widget)? _builder;
+  YieldObserver? _observer;
 
   void _setState([VoidCallback? fn]) {
     if (!_isMounted || !mounted) return;
@@ -209,6 +218,18 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     _isInitialized = true;
     _isMounted = true;
     _isSettingUp = true;
+
+    final parentObserver =
+        getInheritedWidgetOfExactType<_YieldScope>()?.observer;
+    final currentWidget = widget;
+    if (currentWidget is YieldScope) {
+      _observer = YieldContainer._resolveObserver(
+        currentWidget.inheritObserver ? parentObserver : null,
+        currentWidget.observer,
+      );
+    } else {
+      _observer = parentObserver;
+    }
 
     try {
       final items = (widget as W).setup(this, _setState);
@@ -271,10 +292,18 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
           'of the same type in one scope.',
         );
         if (managed && value is YieldState) {
-          _disposers.add(value.dispose);
+          final obs = _observer;
+          if (obs != null) {
+            value._attachObserver(obs);
+          }
+          _disposers.add(() {
+            obs?.onDispose(value, tag: tag);
+            value.dispose();
+          });
           for (final stateItem in value.setup(this)) {
             _processItem(stateItem);
           }
+          obs?.onMount(value, tag: tag);
         }
         _provided[key] = value;
       case _ProvideComputedItem():
@@ -294,7 +323,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
           'Duplicate provider for ${item.type}${item.tag == null ? '' : ' (tag: ${item.tag})'} '
           'in $widget.',
         );
-        final cell = item._createCell(this);
+        final cell = item._createCell(this, observer: _observer);
         _disposers.add(cell.dispose);
         _provided[key] = cell;
       case _BuildItem(:final builder):
@@ -409,6 +438,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
         versions: _versionsSnapshot,
         parentElement: parentElement,
         owner: this,
+        observer: _observer,
         child: child,
       );
     }
@@ -438,6 +468,32 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
   void debugCheckBeforeSuperUnmount() {}
 
   @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    if (kDebugMode) {
+      if (_provided.isNotEmpty) {
+        for (final entry in _provided.entries) {
+          final label = _formatRegistryKey(entry.key);
+          final raw = entry.value;
+          final display = raw is _ScopedValueCell ? raw.currentValue : raw;
+          properties.add(DiagnosticsProperty<Object?>(label, display));
+        }
+      }
+      if (_unsubscribers.isNotEmpty) {
+        properties.add(IntProperty('subscriptions', _unsubscribers.length));
+      }
+      if (_disposers.isNotEmpty) {
+        properties.add(IntProperty('disposers', _disposers.length));
+      }
+      if (_observer != null) {
+        properties.add(
+          DiagnosticsProperty<YieldObserver>('observer', _observer),
+        );
+      }
+    }
+  }
+
+  @override
   void unmount() {
     _isMounted = false;
     try {
@@ -454,6 +510,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
       _versionsSnapshot = const <(Type, Object?), int>{};
       _selfWatchedKeys.clear();
       _builder = null;
+      _observer = null;
       super.unmount();
     }
   }

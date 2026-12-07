@@ -1,5 +1,33 @@
 part of '../yielder.dart';
 
+/// Compile-time typed key for distinguishing multiple instances of type [T]
+/// within a [YieldScope] or [YieldContainer] without untyped `Object? tag`
+/// risks or global state.
+///
+/// ```dart
+/// const currentUserKey = YieldKey<User>('currentUser');
+/// const apiBaseUrlKey = YieldKey<String>('apiBaseUrl');
+/// ```
+@immutable
+class YieldKey<T extends Object> {
+  const YieldKey([this.debugLabel]);
+
+  /// Optional label shown in debug diagnostics, error messages, and snapshots.
+  final String? debugLabel;
+
+  /// The reified type [T] captured by this key, preserved even when upcast to
+  /// `YieldKey<Object>` (for example inside `List<Provide<Object>>`).
+  Type get valueType => T;
+
+  @override
+  String toString() {
+    if (kDebugMode && debugLabel != null) {
+      return 'YieldKey<$T>($debugLabel)';
+    }
+    return 'YieldKey<$T>';
+  }
+}
+
 /// Reactive dependency lookup interface passed to [Provide.computed],
 /// [Provide.asyncComputed], [provideComputed], and [provideAsyncComputed].
 ///
@@ -12,6 +40,13 @@ abstract interface class YieldWatchScope implements YieldReader {
 
   /// Like [watch], but returns `null` if no ancestor provides `(T, tag)`.
   T? maybeWatch<T extends Object>({Object? tag});
+
+  /// Returns the nearest provided instance registered under [key] and
+  /// registers it as a reactive dependency of the enclosing computed node.
+  T watchKey<T extends Object>(YieldKey<T> key);
+
+  /// Like [watchKey], but returns `null` if absent.
+  T? maybeWatchKey<T extends Object>(YieldKey<T> key);
 }
 
 /// Internal lookup bridge used by [_ScopedComputed] and [_ScopedAsyncComputed]
@@ -63,6 +98,13 @@ final class _RecordingWatchScope implements YieldWatchScope {
   }
 
   @override
+  T readKey<T extends Object>(YieldKey<T> key) => read<T>(tag: key);
+
+  @override
+  T? maybeReadKey<T extends Object>(YieldKey<T> key) =>
+      maybeRead<T>(tag: key);
+
+  @override
   T watch<T extends Object>({Object? tag}) {
     final value = maybeWatch<T>(tag: tag);
     if (value == null) {
@@ -85,6 +127,13 @@ final class _RecordingWatchScope implements YieldWatchScope {
     if (raw is _ScopedValueCell) return raw.currentValue as T;
     return raw as T;
   }
+
+  @override
+  T watchKey<T extends Object>(YieldKey<T> key) => watch<T>(tag: key);
+
+  @override
+  T? maybeWatchKey<T extends Object>(YieldKey<T> key) =>
+      maybeWatch<T>(tag: key);
 }
 
 final class _ScopedComputed<T extends Object> extends _ScopedValueCell<T>
@@ -267,7 +316,14 @@ final class _ScopedComputed<T extends Object> extends _ScopedValueCell<T>
 final class _ScopedAsyncComputed<T extends Object>
     extends _ScopedValueCell<AsyncState<T>>
     implements _DirtyTarget {
-  _ScopedAsyncComputed(this._lookup, this._compute) {
+  _ScopedAsyncComputed(
+    this._lookup,
+    this._compute, {
+    YieldObserver? observer,
+  }) {
+    if (observer != null) {
+      _slot._attachObserver(observer);
+    }
     _slot.addListener(_onSlotChanged);
     _trigger();
   }
@@ -441,33 +497,74 @@ sealed class Provide<T extends Object> {
     Object? tag,
   }) => _AsyncComputedProvide<T>(compute, tag: tag);
 
+  /// Creates an instance of [T] during [YieldScope.setup] keyed by [key].
+  static Provide<T> key<T extends Object>(
+    YieldKey<T> key,
+    T Function(BuildContext context) create,
+  ) => _CreateProvide<T>(create, tag: key, explicitType: key.valueType);
+
+  /// Exposes an existing [value] under [key] without running setup or disposing
+  /// it on unmount.
+  static Provide<T> valueKey<T extends Object>(YieldKey<T> key, T value) =>
+      _ValueProvide<T>(value, tag: key, explicitType: key.valueType);
+
+  /// Exposes a derived, glitch-free push-pull computed value under [key].
+  static Provide<T> computedKey<T extends Object>(
+    YieldKey<T> key,
+    T Function(YieldWatchScope scope) compute, {
+    bool Function(T previous, T next)? equals,
+  }) => _ComputedProvide<T>(
+        compute,
+        tag: key,
+        equals: equals,
+        explicitType: key.valueType,
+      );
+
+  /// Exposes an asynchronous derived value under [key].
+  static Provide<AsyncState<T>> asyncComputedKey<T extends Object>(
+    YieldKey<AsyncState<T>> key,
+    Future<T> Function(YieldWatchScope scope, CancelToken token) compute,
+  ) => _AsyncComputedProvide<T>(compute, tag: key, explicitType: key.valueType);
+
   YieldItem _mount(BuildContext context);
 }
 
 final class _CreateProvide<T extends Object> extends Provide<T> {
-  const _CreateProvide(this._create, {super.tag}) : super._();
+  const _CreateProvide(
+    this._create, {
+    super.tag,
+    Type? explicitType,
+  })  : _explicitType = explicitType,
+        super._();
 
   final T Function(BuildContext context) _create;
+  final Type? _explicitType;
 
   @override
   YieldItem _mount(BuildContext context) {
     final instance = _create(context);
-    final key = T == Object ? instance.runtimeType : T;
+    final key = _explicitType ?? (T == Object ? instance.runtimeType : T);
     return _ProvideItem(key, instance, tag: tag, managed: true);
   }
 }
 
 final class _ValueProvide<T extends Object> extends Provide<T> {
-  const _ValueProvide(this._value, {super.tag}) : super._();
+  const _ValueProvide(
+    this._value, {
+    super.tag,
+    Type? explicitType,
+  })  : _explicitType = explicitType,
+        super._();
 
   final T _value;
+  final Type? _explicitType;
 
   (Type, Object?) get _registryKey =>
-      (T == Object ? _value.runtimeType : T, tag);
+      (_explicitType ?? (T == Object ? _value.runtimeType : T), tag);
 
   @override
   YieldItem _mount(BuildContext context) {
-    final key = T == Object ? _value.runtimeType : T;
+    final key = _explicitType ?? (T == Object ? _value.runtimeType : T);
     return _ProvideItem(key, _value, tag: tag);
   }
 }
@@ -477,26 +574,39 @@ final class _ComputedProvide<T extends Object> extends Provide<T> {
     this._compute, {
     super.tag,
     bool Function(T previous, T next)? equals,
+    Type? explicitType,
   })  : _equals = equals,
+        _explicitType = explicitType,
         super._();
 
   final T Function(YieldWatchScope scope) _compute;
   final bool Function(T previous, T next)? _equals;
+  final Type? _explicitType;
 
   @override
-  YieldItem _mount(BuildContext context) =>
-      _ProvideComputedItem<T>(T, _compute, tag: tag, equals: _equals);
+  YieldItem _mount(BuildContext context) => _ProvideComputedItem<T>(
+        _explicitType ?? T,
+        _compute,
+        tag: tag,
+        equals: _equals,
+      );
 }
 
 final class _AsyncComputedProvide<T extends Object>
     extends Provide<AsyncState<T>> {
-  const _AsyncComputedProvide(this._compute, {super.tag}) : super._();
+  const _AsyncComputedProvide(this._compute, {super.tag, Type? explicitType})
+      : _explicitType = explicitType,
+        super._();
 
   final Future<T> Function(YieldWatchScope scope, CancelToken token) _compute;
+  final Type? _explicitType;
 
   @override
-  YieldItem _mount(BuildContext context) =>
-      _ProvideAsyncComputedItem<T>(AsyncState<T>, _compute, tag: tag);
+  YieldItem _mount(BuildContext context) => _ProvideAsyncComputedItem<T>(
+        _explicitType ?? AsyncState<T>,
+        _compute,
+        tag: tag,
+      );
 }
 
 /// Internal [InheritedModel] carrying the local `(Type, tag)` registry, a
@@ -508,6 +618,7 @@ class _YieldScope extends InheritedModel<(Type, Object?)> {
     required this.versions,
     required this.parentElement,
     this.owner,
+    this.observer,
     required super.child,
   });
 
@@ -515,6 +626,7 @@ class _YieldScope extends InheritedModel<(Type, Object?)> {
   final Map<(Type, Object?), int> versions;
   final InheritedElement? parentElement;
   final _YieldElement<dynamic>? owner;
+  final YieldObserver? observer;
 
   Object? lookup((Type, Object?) key) {
     final local = registry[key];
@@ -637,6 +749,30 @@ class _YieldScopeElement extends InheritedModelElement<(Type, Object?)> {
   }
 
   @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    if (kDebugMode) {
+      final scope = widget as _YieldScope;
+      for (final entry in scope.registry.entries) {
+        final label = _formatRegistryKey(entry.key);
+        final raw = entry.value;
+        final display = raw is _ScopedValueCell ? raw.currentValue : raw;
+        properties.add(DiagnosticsProperty<Object?>(label, display));
+      }
+      if (_listenableSubs.isNotEmpty) {
+        properties.add(
+          IntProperty('watchedListenables', _listenableSubs.length),
+        );
+      }
+      if (scope.observer != null) {
+        properties.add(
+          DiagnosticsProperty<YieldObserver>('observer', scope.observer),
+        );
+      }
+    }
+  }
+
+  @override
   void unmount() {
     for (final sub in _listenableSubs.values) {
       sub.unsubscribe();
@@ -658,6 +794,8 @@ class YieldScope extends YieldWidget<YieldScope> {
     super.key,
     required this.providers,
     required this.child,
+    this.observer,
+    this.inheritObserver = true,
   });
 
   /// Dependency providers mounted in order during setup.
@@ -665,6 +803,14 @@ class YieldScope extends YieldWidget<YieldScope> {
 
   /// The widget subtree that can read the provided dependencies.
   final Widget child;
+
+  /// Optional [YieldObserver] notified of lifecycle, mutation, value, async,
+  /// and error events within this scope and its descendants.
+  final YieldObserver? observer;
+
+  /// Whether to also forward events to any ancestor [YieldScope.observer].
+  /// Defaults to `true`.
+  final bool inheritObserver;
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
@@ -768,6 +914,62 @@ extension YieldContextExt on BuildContext {
     return null;
   }
 
+  /// Returns the nearest provided instance registered under [key] without
+  /// subscribing to updates.
+  T readKey<T extends Object>(YieldKey<T> key) => read<T>(tag: key);
+
+  /// Returns the nearest provided instance registered under [key] without
+  /// subscribing to updates, or `null` if absent.
+  T? maybeReadKey<T extends Object>(YieldKey<T> key) =>
+      maybeRead<T>(tag: key);
+
+  /// Returns the nearest provided instance registered under [key] and
+  /// subscribes this widget to updates.
+  T watchKey<T extends Object>(YieldKey<T> key) => watch<T>(tag: key);
+
+  /// Like [watchKey], but returns `null` if absent.
+  T? maybeWatchKey<T extends Object>(YieldKey<T> key) =>
+      maybeWatch<T>(tag: key);
+
+  /// Captures an on-demand snapshot of all provided entries from the root
+  /// ancestor [YieldScope] down to this [BuildContext].
+  ///
+  /// Useful for attaching state context to crash/error reporters (such as
+  /// Sentry or Crashlytics) with zero overhead unless explicitly invoked.
+  Map<String, Object?> yieldSnapshot() {
+    final chain = <Map<(Type, Object?), Object>>[];
+    final self = this;
+    if (self is _YieldElement && self._provided.isNotEmpty) {
+      chain.add(self._provided);
+    }
+    var element = getElementForInheritedWidgetOfExactType<_YieldScope>();
+    while (element != null) {
+      final scope = element.widget as _YieldScope;
+      if (scope.registry.isNotEmpty) {
+        chain.add(scope.registry);
+      }
+      element = scope.parentElement;
+    }
+    final result = <String, Object?>{};
+    for (var i = chain.length - 1; i >= 0; i--) {
+      for (final entry in chain[i].entries) {
+        result[_formatRegistryKey(entry.key)] = _snapshotEntry(entry.value);
+      }
+    }
+    return result;
+  }
+
+  /// Returns a [YieldReader] backed by this [BuildContext].
+  ///
+  /// Useful for delegating to reusable widget-free `sync*` setup functions
+  /// inside `YieldWidget.setup` / `YieldBuilder.setup` via
+  /// `yield* mySetup(context.reader)`.
+  YieldReader get reader {
+    final self = this;
+    if (self is YieldReader) return self as YieldReader;
+    return _BuildContextYieldReader(self);
+  }
+
   /// Returns this [BuildContext] as a [TickerProvider], asserting in debug
   /// mode that it belongs to a [YieldWidget] mixing in [YieldTickerMixin] or a
   /// [YieldBuilder.ticker].
@@ -779,6 +981,26 @@ extension YieldContextExt on BuildContext {
     );
     return this as TickerProvider;
   }
+}
+
+final class _BuildContextYieldReader implements YieldReader {
+  const _BuildContextYieldReader(this._context);
+
+  final BuildContext _context;
+
+  @override
+  T read<T extends Object>({Object? tag}) => _context.read<T>(tag: tag);
+
+  @override
+  T? maybeRead<T extends Object>({Object? tag}) =>
+      _context.maybeRead<T>(tag: tag);
+
+  @override
+  T readKey<T extends Object>(YieldKey<T> key) => _context.readKey<T>(key);
+
+  @override
+  T? maybeReadKey<T extends Object>(YieldKey<T> key) =>
+      _context.maybeReadKey<T>(key);
 }
 
 Never _throwMissingProvider<T extends Object>(

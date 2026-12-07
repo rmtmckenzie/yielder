@@ -205,5 +205,33 @@ class MyWidget extends YieldWidget<MyWidget> {
 ''',
       );
     });
+
+    test('flags context.watchKey(), maybeWatchKey(), and Provide.key()', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/material.dart';
+import 'package:yielder/yielder.dart';
+
+const k = YieldKey<String>('k');
+final p = Provide.key(k, (ctx) => Theme.of(ctx).toString());
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    context.watchKey(k);
+    context.maybeWatchKey(k);
+    yield* build((context, widget) => const SizedBox.shrink());
+  }
+}
+''',
+        [
+          harness.lint(147, 13),
+          harness.lint(341, 19),
+          harness.lint(366, 24),
+        ],
+      );
+    });
   });
 }

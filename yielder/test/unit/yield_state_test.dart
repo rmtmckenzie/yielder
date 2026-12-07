@@ -163,5 +163,42 @@ void main() {
       expect(log, ['rolled_back']);
       container.dispose();
     });
+
+    test('mount() runs reusable sync* setup functions with LIFO disposal and error rollback', () {
+      final log = <String>[];
+
+      Iterable<YieldItem> featureSetup(YieldReader scope) sync* {
+        yield onDispose(() => log.add('resource_closed'));
+        final counter = _CounterState()..count = 5;
+        yield provide<_CounterState>(counter);
+        yield provideComputed<int>(
+          tag: #tripled,
+          (s) => s.watch<_CounterState>().count * 3,
+        );
+      }
+
+      final container = YieldContainer()..mount(featureSetup);
+      expect(container.read<int>(tag: #tripled), 15);
+      container.read<_CounterState>().increment();
+      expect(container.read<int>(tag: #tripled), 18);
+
+      container.dispose();
+      expect(log, ['resource_closed']);
+
+      // Partial-setup rollback on mount() failure.
+      final rollbackLog = <String>[];
+      final failingContainer = YieldContainer();
+      expect(
+        () => failingContainer.mount((scope) sync* {
+          yield onDispose(() => rollbackLog.add('cleaned_up'));
+          yield provideValue<String>('temp', tag: #temp);
+          throw StateError('mount failed');
+        }),
+        throwsStateError,
+      );
+      expect(rollbackLog, ['cleaned_up']);
+      expect(failingContainer.maybeRead<String>(tag: #temp), isNull);
+      failingContainer.dispose();
+    });
   });
 }

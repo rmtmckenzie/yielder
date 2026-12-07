@@ -63,10 +63,8 @@ class CounterExample extends StatelessWidget {
   }
 }
 
-class _CounterCard extends YieldWidget<_CounterCard> {
-  const _CounterCard({required this.label});
-
-  final String label;
+class const _CounterCard({required final String label})
+    extends YieldWidget<_CounterCard> {
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {

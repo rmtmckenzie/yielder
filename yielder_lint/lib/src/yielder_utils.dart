@@ -114,7 +114,7 @@ bool isProvideCreateCallback(FunctionExpression node) {
   }
 
   if (element is MethodElement &&
-      element.name == 'create' &&
+      (element.name == 'create' || element.name == 'key') &&
       isYielderUri(element.library.uri)) {
     final enclosing = element.enclosingElement;
     return enclosing is InterfaceElement && enclosing.name == 'Provide';

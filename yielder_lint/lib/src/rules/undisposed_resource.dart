@@ -126,6 +126,18 @@ class _SetupResourceCollector extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final element = node.methodName.element;
+    if (isYielderDirective(element, 'own') ||
+        isYielderDirective(element, 'ownWith')) {
+      final refCollector = _IdentifierElementCollector();
+      node.argumentList.accept(refCollector);
+      disposedElements.addAll(refCollector.elements);
+    }
+    super.visitMethodInvocation(node);
+  }
+
+  @override
   void visitYieldStatement(YieldStatement node) {
     if (isYieldOnDisposeStatement(node) ||
         (node.star != null && !isYieldBuildStatement(node))) {

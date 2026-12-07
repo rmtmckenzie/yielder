@@ -150,16 +150,25 @@ class ScopeAndStateExample extends YieldWidget<ScopeAndStateExample> {
   }
 }
 
+/// Reusable widget-free `sync*` setup function.
+///
+/// Can be delegated inside a `YieldWidget.setup()` via
+/// `yield* _vipCheckoutSetup(context.reader)` OR mounted headless for
+/// background tasks / integration unit tests via
+/// `YieldContainer()..mount(_vipCheckoutSetup)`.
+Iterable<YieldItem> _vipCheckoutSetup(YieldReader scope) sync* {
+  yield provide(CartState());
+  // Explicitly key by `<PricingPolicy>` with `provideValue` since the const
+  // policy object is not owned/disposed by this scope.
+  yield provideValue<PricingPolicy>(const VipPricing());
+}
+
 class _InlineScopedCheckout extends YieldWidget<_InlineScopedCheckout> {
   const _InlineScopedCheckout();
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
-    final cart = CartState();
-    yield provide(cart);
-    // Explicitly key by `<PricingPolicy>` with `provideValue` since the const
-    // policy object is not owned/disposed by this widget.
-    yield provideValue<PricingPolicy>(const VipPricing());
+    yield* _vipCheckoutSetup(context.reader);
 
     yield* build((context, widget) {
       return const Column(

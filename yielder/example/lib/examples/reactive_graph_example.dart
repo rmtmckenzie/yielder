@@ -4,17 +4,11 @@ import 'package:yielder/yielder.dart';
 
 import '../demo_widgets.dart';
 
-class _Product {
-  const _Product({
-    required this.id,
-    required this.name,
-    required this.category,
-  });
-
-  final String id;
-  final String name;
-  final String category;
-}
+class const _Product({
+  required final String id,
+  required final String name,
+  required final String category,
+});
 
 const _catalogItems = <_Product>[
   _Product(id: 'p1', name: 'Running Shoes', category: 'Footwear'),
@@ -27,10 +21,10 @@ const _catalogItems = <_Product>[
 /// Demonstrates fine-grained `YieldValue` cells + Record `.computed(...)` +
 /// `batch(...)` inside a `YieldState`.
 class CatalogState extends YieldState {
-  final items = _catalogItems.yieldValue;
-  final query = ''.yieldValue;
-  final category = 'All'.yieldValue;
-  final selectedId = YieldValue<String?>(null);
+  late final items = own(_catalogItems.yieldValue);
+  late final query = own(''.yieldValue);
+  late final category = own('All'.yieldValue);
+  late final selectedId = own(YieldValue<String?>(null));
 
   int filterComputes = 0;
 
@@ -52,23 +46,16 @@ class CatalogState extends YieldState {
     query.value = '';
     category.value = 'All';
   });
-
-  @override
-  Iterable<YieldItem> setup(YieldReader scope) sync* {
-    yield onDisposeAll([
-      items.dispose,
-      query.dispose,
-      category.dispose,
-      selectedId.dispose,
-    ]);
-  }
 }
 
 /// Demonstrates a glitch-free diamond graph:
 ///   price -> (subtotal, tax) -> total
 ///         -> freeShipping (early bailout)
-class DiamondPricingState extends YieldState {
-  final price = 10.yieldValue;
+class DiamondPricingState([int initialPrice = 10]) extends YieldState {
+  final price = initialPrice.yieldValue;
+  this {
+    own(price);
+  }
   final observedTotals = <double>[];
   int totalComputes = 0;
   int shippingComputes = 0;
@@ -86,11 +73,6 @@ class DiamondPricingState extends YieldState {
     shippingComputes++;
     return free ? 'Free shipping!' : 'Standard shipping (\$50+ for free)';
   });
-
-  @override
-  Iterable<YieldItem> setup(YieldReader scope) sync* {
-    yield onDispose(price.dispose);
-  }
 }
 
 /// Demonstrates:

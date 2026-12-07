@@ -4,8 +4,10 @@ import 'package:yielder/yielder.dart';
 import 'demo_widgets.dart';
 import 'examples/animation_example.dart';
 import 'examples/async_and_scoped_computed_example.dart';
+import 'examples/async_pool_eviction_example.dart';
 import 'examples/async_slot_example.dart';
 import 'examples/counter_example.dart';
+import 'examples/observer_and_store_example.dart';
 import 'examples/widget_and_lifecycle_example.dart';
 import 'examples/reactive_graph_example.dart';
 import 'examples/scope_and_state_example.dart';
@@ -14,15 +16,10 @@ void main() {
   runApp(const YielderExampleApp());
 }
 
-class _ExampleEntry {
-  const _ExampleEntry({
-    required this.title,
-    required this.builder,
-  });
-
-  final String title;
-  final WidgetBuilder builder;
-}
+class const _ExampleEntry({
+  required final String title,
+  required final WidgetBuilder builder,
+});
 
 final _examples = <_ExampleEntry>[
   _ExampleEntry(
@@ -48,6 +45,14 @@ final _examples = <_ExampleEntry>[
   _ExampleEntry(
     title: 'Async & Computed',
     builder: (_) => const AsyncAndScopedComputedExample(),
+  ),
+  _ExampleEntry(
+    title: 'Observer & Store',
+    builder: (_) => const ObserverAndStoreExample(),
+  ),
+  _ExampleEntry(
+    title: 'Pool Eviction',
+    builder: (_) => const AsyncPoolEvictionExample(),
   ),
   _ExampleEntry(
     title: 'Animation',

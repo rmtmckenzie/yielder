@@ -1082,6 +1082,60 @@ void main() {
 
       container.dispose();
     });
+
+    testWidgets('same sync* setup function works in YieldWidget via context.reader and headless via YieldContainer.mount', (tester) async {
+      final disposedInWidget = <String>[];
+      final disposedInContainer = <String>[];
+
+      Iterable<YieldItem> sharedSession(
+        YieldReader scope,
+        List<String> disposeLog,
+      ) sync* {
+        yield onDispose(() => disposeLog.add('session_closed'));
+        final cart = _MultiFieldState()..count = 4;
+        yield provide<_MultiFieldState>(cart);
+        yield provideComputed<int>(
+          tag: #doubled,
+          (s) => s.watch<_MultiFieldState>().count * 2,
+        );
+      }
+
+      // 1. Headless via YieldContainer.mount:
+      final headless = YieldContainer()
+        ..mount((scope) => sharedSession(scope, disposedInContainer));
+      expect(headless.read<int>(tag: #doubled), 8);
+      headless.read<_MultiFieldState>().bumpCount();
+      expect(headless.read<int>(tag: #doubled), 10);
+      headless.dispose();
+      expect(disposedInContainer, ['session_closed']);
+
+      // 2. Inside a YieldWidget via yield* sharedSession(context.reader, ...):
+      await tester.pumpWidget(
+        _wrap(
+          YieldBuilder(
+            setup: (context, setState) sync* {
+              yield* sharedSession(context.reader, disposedInWidget);
+              yield* render((context) {
+                final doubled = context.watch<int>(tag: #doubled);
+                final cart = context.read<_MultiFieldState>();
+                return GestureDetector(
+                  onTap: cart.bumpCount,
+                  child: Text('doubled:$doubled'),
+                );
+              });
+            },
+          ),
+        ),
+      );
+
+      expect(find.text('doubled:8'), findsOneWidget);
+      await tester.tap(find.text('doubled:8'));
+      await tester.pump();
+      expect(find.text('doubled:10'), findsOneWidget);
+
+      await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+      expect(disposedInWidget, ['session_closed']);
+    });
   });
 }
 

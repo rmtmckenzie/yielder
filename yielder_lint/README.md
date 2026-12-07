@@ -31,3 +31,7 @@ plugins:
 cd yielder_lint
 dart test
 ```
+
+## Future Improvements
+
+- **Dart Primary Constructors (`declaring-constructors`)**: Once `yielder_lint` bumps its minimum SDK constraint to match Dart's primary-constructor release, add test coverage (and any AST-visitor updates if needed) to verify rules like `yielder_prefer_widget_param` and `yielder_avoid_outer_capture_in_yield_builder` on `YieldWidget` / `YieldState` classes using primary constructors.

@@ -11,12 +11,7 @@ class _FxCartState extends YieldState {
 }
 
 class _UploadQueueState extends YieldState {
-  final uploads = AsyncPool<String, String>();
-
-  @override
-  Iterable<YieldItem> setup(YieldReader scope) sync* {
-    yield onDispose(uploads.dispose);
-  }
+  late final uploads = own(AsyncPool<String, String>());
 
   void startUpload(String id, {Duration delay = const Duration(milliseconds: 200)}) {
     unawaited(

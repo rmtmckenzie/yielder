@@ -2,17 +2,12 @@ import 'package:flutter/widgets.dart';
 
 /// Lightweight reusable button built with `package:flutter/widgets.dart` so
 /// the example app has zero extra dependencies.
-class DemoButton extends StatelessWidget {
-  const DemoButton({
-    super.key,
-    required this.label,
-    required this.onPressed,
-    this.active = false,
-  });
-
-  final String label;
-  final VoidCallback? onPressed;
-  final bool active;
+class const DemoButton({
+  super.key,
+  required final String label,
+  required final VoidCallback? onPressed,
+  final bool active = false,
+}) extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
@@ -47,17 +42,12 @@ class DemoButton extends StatelessWidget {
 }
 
 /// Simple card container for grouping example sections.
-class DemoCard extends StatelessWidget {
-  const DemoCard({
-    super.key,
-    required this.title,
-    this.subtitle,
-    required this.child,
-  });
-
-  final String title;
-  final String? subtitle;
-  final Widget child;
+class const DemoCard({
+  super.key,
+  required final String title,
+  final String? subtitle,
+  required final Widget child,
+}) extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {

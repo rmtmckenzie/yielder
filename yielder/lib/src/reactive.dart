@@ -90,16 +90,22 @@ mixin _ReactiveNode on ChangeNotifier {
 /// A fine-grained reactive value cell implementing [ValueListenable] and
 /// participating in `yielder`'s glitch-free push-pull [Computed] graph.
 class YieldValue<T> extends ChangeNotifier
-    with _ReactiveNode
+    with _ReactiveNode, Diagnosticable
     implements ValueListenable<T> {
   YieldValue(
     T initialValue, {
     bool Function(T previous, T next)? equals,
+    this.debugLabel,
   })  : _value = initialValue,
         _equals = equals;
 
   T _value;
   final bool Function(T previous, T next)? _equals;
+
+  /// Optional label shown in debug diagnostics and [YieldObserver] logs.
+  final String? debugLabel;
+
+  YieldObserver? _observer;
   bool _disposed = false;
 
   /// Whether [dispose] has been called on this value cell.
@@ -113,7 +119,9 @@ class YieldValue<T> extends ChangeNotifier
     final eq = _equals;
     final same = eq != null ? eq(_value, next) : _value == next;
     if (same) return;
+    final previous = _value;
     _value = next;
+    _observer?.onValueChange<T>(this, previous, next);
     _bumpAndPropagate();
   }
 
@@ -131,9 +139,24 @@ class YieldValue<T> extends ChangeNotifier
   }
 
   @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    if (kDebugMode) {
+      if (debugLabel != null) {
+        properties.add(StringProperty('debugLabel', debugLabel));
+      }
+      properties.add(DiagnosticsProperty<T>('value', _value));
+      properties.add(
+        FlagProperty('disposed', value: _disposed, ifTrue: 'DISPOSED'),
+      );
+    }
+  }
+
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _observer = null;
     super.dispose();
   }
 }
@@ -153,12 +176,13 @@ enum _ComputedState { clean, check, dirty }
 ///   previous one (via [equals] or `==`), downstream dependents and listeners
 ///   are not notified.
 class Computed<T> extends ChangeNotifier
-    with _ReactiveNode
+    with _ReactiveNode, Diagnosticable
     implements ValueListenable<T>, _DirtyTarget {
   Computed(
     Iterable<Listenable> dependencies,
     T Function() compute, {
     bool Function(T previous, T next)? equals,
+    this.debugLabel,
   })  : _dependencies = List<Listenable>.unmodifiable(dependencies),
         _compute = compute,
         _equals = equals;
@@ -166,6 +190,9 @@ class Computed<T> extends ChangeNotifier
   final List<Listenable> _dependencies;
   final T Function() _compute;
   final bool Function(T previous, T next)? _equals;
+
+  /// Optional label shown in debug diagnostics.
+  final String? debugLabel;
 
   _ComputedState _state = _ComputedState.dirty;
   bool _isAttached = false;
@@ -367,6 +394,28 @@ class Computed<T> extends ChangeNotifier
     super.removeListener(listener);
     if (!hasListeners && _computedDependents.isEmpty) {
       _detach();
+    }
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    if (kDebugMode) {
+      if (debugLabel != null) {
+        properties.add(StringProperty('debugLabel', debugLabel));
+      }
+      properties.add(
+        FlagProperty(
+          'attached',
+          value: _isAttached,
+          ifTrue: 'attached',
+          ifFalse: 'detached',
+        ),
+      );
+      if (_hasValue) {
+        properties.add(DiagnosticsProperty<T>('value', _value));
+      }
+      properties.add(IntProperty('dependencies', _dependencies.length));
     }
   }
 

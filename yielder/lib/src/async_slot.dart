@@ -108,10 +108,16 @@ final class AsyncError<T> extends AsyncState<T> {
 /// and Dart 3 Record `.computed(...)` extensions.
 class AsyncSlot<T> extends YieldState
     implements ValueListenable<AsyncState<T>> {
-  AsyncSlot({this.concurrency = AsyncConcurrency.restartable});
+  AsyncSlot({
+    this.concurrency = AsyncConcurrency.restartable,
+    this.debugLabel,
+  });
 
   /// Strategy used when [run] is called while another task is already running.
   final AsyncConcurrency concurrency;
+
+  /// Optional label shown in debug diagnostics and [YieldObserver] logs.
+  final String? debugLabel;
 
   AsyncState<T> _state = AsyncLoading<T>();
   int _callId = 0;
@@ -161,12 +167,12 @@ class AsyncSlot<T> extends YieldState
       if (disposed || id != _callId || token.isCancelled) return;
       _isRunning = false;
       if (identical(_activeToken, token)) _activeToken = null;
-      setState(() => _state = AsyncData<T>(result));
+      _emitAsyncState(AsyncData<T>(result));
     } catch (error, stackTrace) {
       if (disposed || id != _callId || token.isCancelled) return;
       _isRunning = false;
       if (identical(_activeToken, token)) _activeToken = null;
-      setState(() => _state = AsyncError<T>(error, stackTrace));
+      _emitAsyncState(AsyncError<T>(error, stackTrace));
     } finally {
       if (id == _callId) {
         _isRunning = false;
@@ -198,11 +204,11 @@ class AsyncSlot<T> extends YieldState
     _streamSub = stream.listen(
       (data) {
         if (disposed || id != _callId) return;
-        setState(() => _state = AsyncData<T>(data));
+        _emitAsyncState(AsyncData<T>(data));
       },
       onError: (Object error, StackTrace stackTrace) {
         if (disposed || id != _callId) return;
-        setState(() => _state = AsyncError<T>(error, stackTrace));
+        _emitAsyncState(AsyncError<T>(error, stackTrace));
       },
     );
   }
@@ -218,6 +224,20 @@ class AsyncSlot<T> extends YieldState
     _cancelStream();
   }
 
+  void _emitAsyncState(AsyncState<T> next) {
+    if (disposed) return;
+    final previous = _state;
+    _state = next;
+    final obs = _observer;
+    if (obs != null) {
+      obs.onAsyncChange<T>(this, previous, next);
+      if (next is AsyncError<T>) {
+        obs.onError(this, next.error, next.stackTrace);
+      }
+    }
+    _bumpAndPropagate();
+  }
+
   void _transitionToLoading(int id) {
     final previous = switch (_state) {
       AsyncData(:final value) => value,
@@ -228,7 +248,10 @@ class AsyncSlot<T> extends YieldState
     final alreadyMatchingLoading =
         _state is AsyncLoading<T> && previous == null;
     if (!alreadyMatchingLoading) {
-      _state = AsyncLoading<T>(previous: previous);
+      final prevState = _state;
+      final nextState = AsyncLoading<T>(previous: previous);
+      _state = nextState;
+      _observer?.onAsyncChange<T>(this, prevState, nextState);
       Future<void>.microtask(() {
         if (!disposed && id == _callId && _state is AsyncLoading<T>) {
           _bumpAndPropagate();
@@ -246,8 +269,55 @@ class AsyncSlot<T> extends YieldState
   }
 
   @override
+  Object? toSnapshot() => _describeAsyncState(_state);
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    if (kDebugMode) {
+      if (debugLabel != null) {
+        properties.add(StringProperty('debugLabel', debugLabel));
+      }
+      properties.add(
+        StringProperty('state', _describeAsyncState(_state)),
+      );
+      properties.add(
+        FlagProperty('isRunning', value: _isRunning, ifTrue: 'running'),
+      );
+    }
+  }
+
+  @override
   void _onDispose() {
     cancel();
+  }
+}
+
+final class _PooledAsyncSlot<T> extends AsyncSlot<T> {
+  _PooledAsyncSlot({
+    required super.concurrency,
+    super.debugLabel,
+    required this.onHasListenersChanged,
+  });
+
+  final void Function(bool hasListeners) onHasListenersChanged;
+
+  @override
+  void addListener(VoidCallback listener) {
+    final had = hasListeners;
+    super.addListener(listener);
+    if (!had && hasListeners) {
+      onHasListenersChanged(true);
+    }
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    final had = hasListeners;
+    super.removeListener(listener);
+    if (had && !hasListeners) {
+      onHasListenersChanged(false);
+    }
   }
 }
 
@@ -257,13 +327,41 @@ class AsyncSlot<T> extends YieldState
 /// Widgets can listen to an individual key via `yield listen(pool.slot(id))`
 /// or listen to the pool itself to react when keys are added, evicted, or
 /// cleared.
+///
+/// Optional eviction policies:
+/// - [autoEvict]: evicts a key's slot after its last listener detaches (either
+///   on a microtask or after [keepAlive]).
+/// - [maxEntries]: caps the pool size using LRU eviction of inactive slots.
 class AsyncPool<K, T> extends YieldState {
-  AsyncPool({this.concurrency = AsyncConcurrency.restartable});
+  AsyncPool({
+    this.concurrency = AsyncConcurrency.restartable,
+    this.autoEvict = false,
+    this.keepAlive,
+    this.maxEntries,
+    this.debugLabel,
+  }) : assert(maxEntries == null || maxEntries > 0, 'maxEntries must be > 0');
 
   /// Default concurrency strategy for slots created in this pool.
   final AsyncConcurrency concurrency;
 
-  final Map<K, AsyncSlot<T>> _slots = <K, AsyncSlot<T>>{};
+  /// When `true`, evicts a slot after its last listener detaches (following an
+  /// optional [keepAlive] grace period).
+  final bool autoEvict;
+
+  /// Optional grace period before an unsubscribed slot is evicted when
+  /// [autoEvict] is `true`.
+  final Duration? keepAlive;
+
+  /// Optional maximum number of cached slots. When exceeded, the least-recently
+  /// used inactive slot (with no active listeners) is evicted.
+  final int? maxEntries;
+
+  /// Optional label shown in debug diagnostics and [YieldObserver] logs.
+  final String? debugLabel;
+
+  final Map<K, _PooledAsyncSlot<T>> _slots = <K, _PooledAsyncSlot<T>>{};
+  final Map<K, Timer> _evictionTimers = <K, Timer>{};
+  final Set<K> _hadListeners = <K>{};
 
   /// Currently tracked keys in this pool.
   Iterable<K> get keys => _slots.keys;
@@ -274,13 +372,84 @@ class AsyncPool<K, T> extends YieldState {
   /// Returns the [AsyncSlot] for [key], creating it lazily if absent.
   AsyncSlot<T> slot(K key) {
     final existing = _slots[key];
-    if (existing != null) return existing;
-    final created = AsyncSlot<T>(concurrency: concurrency);
+    if (existing != null) {
+      _touch(key, existing);
+      return existing;
+    }
+    late final _PooledAsyncSlot<T> created;
+    created = _PooledAsyncSlot<T>(
+      concurrency: concurrency,
+      debugLabel: debugLabel == null ? '$key' : '$debugLabel[$key]',
+      onHasListenersChanged: (hasNow) =>
+          _onSlotListenersChanged(key, created, hasNow),
+    );
+    final obs = _observer;
+    if (obs != null) {
+      created._attachObserver(obs);
+    }
     _slots[key] = created;
+    _enforceMaxEntries(keepKey: key);
     if (!disposed) {
       _bumpAndPropagate();
     }
     return created;
+  }
+
+  void _touch(K key, _PooledAsyncSlot<T> slot) {
+    if (maxEntries == null) return;
+    _slots.remove(key);
+    _slots[key] = slot;
+  }
+
+  void _onSlotListenersChanged(
+    K key,
+    _PooledAsyncSlot<T> slot,
+    bool hasNow,
+  ) {
+    if (disposed) return;
+    if (hasNow) {
+      _hadListeners.add(key);
+      _evictionTimers.remove(key)?.cancel();
+      return;
+    }
+    if (!autoEvict || !_hadListeners.contains(key)) return;
+    if (!identical(_slots[key], slot)) return;
+
+    final delay = keepAlive;
+    if (delay == null || delay <= Duration.zero) {
+      Future<void>.microtask(() {
+        if (!disposed && identical(_slots[key], slot) && !slot.hasListeners) {
+          evict(key);
+        }
+      });
+    } else {
+      _evictionTimers.remove(key)?.cancel();
+      _evictionTimers[key] = Timer(delay, () {
+        _evictionTimers.remove(key);
+        if (!disposed && identical(_slots[key], slot) && !slot.hasListeners) {
+          evict(key);
+        }
+      });
+    }
+  }
+
+  void _enforceMaxEntries({K? keepKey}) {
+    final limit = maxEntries;
+    if (limit == null) return;
+    while (_slots.length > limit) {
+      K? victim;
+      for (final entry in _slots.entries) {
+        if (entry.key == keepKey) continue;
+        if (!entry.value.hasListeners) {
+          victim = entry.key;
+          break;
+        }
+      }
+      if (victim == null) break;
+      _evictionTimers.remove(victim)?.cancel();
+      _hadListeners.remove(victim);
+      _slots.remove(victim)?.dispose();
+    }
   }
 
   /// Returns the current [AsyncState] for [key], or `null` if no slot exists.
@@ -304,6 +473,8 @@ class AsyncPool<K, T> extends YieldState {
 
   /// Cancels, disposes, and removes the slot for [key].
   void evict(K key) {
+    _evictionTimers.remove(key)?.cancel();
+    _hadListeners.remove(key);
     final removed = _slots.remove(key);
     if (removed != null) {
       removed.dispose();
@@ -315,6 +486,11 @@ class AsyncPool<K, T> extends YieldState {
 
   /// Cancels, disposes, and removes all slots in this pool.
   void clear() {
+    for (final timer in _evictionTimers.values) {
+      timer.cancel();
+    }
+    _evictionTimers.clear();
+    _hadListeners.clear();
     if (_slots.isEmpty) return;
     final all = _slots.values.toList(growable: false);
     _slots.clear();
@@ -327,7 +503,48 @@ class AsyncPool<K, T> extends YieldState {
   }
 
   @override
+  void _onObserverAttached(YieldObserver? observer) {
+    for (final slot in _slots.values) {
+      slot._attachObserver(observer);
+    }
+  }
+
+  @override
+  Object? toSnapshot() => <String, Object?>{
+        for (final entry in _slots.entries)
+          '${entry.key}': _describeAsyncState(entry.value.state),
+      };
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    if (kDebugMode) {
+      if (debugLabel != null) {
+        properties.add(StringProperty('debugLabel', debugLabel));
+      }
+      properties.add(IntProperty('slotCount', _slots.length));
+      if (autoEvict) {
+        properties.add(FlagProperty('autoEvict', value: true, ifTrue: 'autoEvict'));
+      }
+      if (keepAlive != null) {
+        properties.add(DiagnosticsProperty<Duration>('keepAlive', keepAlive));
+      }
+      if (maxEntries != null) {
+        properties.add(IntProperty('maxEntries', maxEntries));
+      }
+      if (_slots.isNotEmpty) {
+        properties.add(IterableProperty<K>('keys', _slots.keys));
+      }
+    }
+  }
+
+  @override
   void _onDispose() {
+    for (final timer in _evictionTimers.values) {
+      timer.cancel();
+    }
+    _evictionTimers.clear();
+    _hadListeners.clear();
     final all = _slots.values.toList(growable: false);
     _slots.clear();
     for (final s in all) {
