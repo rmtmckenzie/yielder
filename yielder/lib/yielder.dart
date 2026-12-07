@@ -1,10 +1,13 @@
 /// Generator-driven state and UI library for Flutter.
 library;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show ValueListenable, nonVirtual;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+part 'src/async_slot.dart';
 part 'src/directives.dart';
 part 'src/reactive.dart';
 part 'src/yield_scope.dart';

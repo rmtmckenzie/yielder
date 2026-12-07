@@ -37,12 +37,6 @@ class _CartState extends YieldState {
   }
 
   void addItem() => setState(() => items++);
-
-  @override
-  void dispose() {
-    disposalLog.add('cart_disposed');
-    super.dispose();
-  }
 }
 
 class _CheckoutState extends YieldState {
@@ -204,7 +198,7 @@ void main() {
       // Internal disposers must run BEFORE ChangeNotifier.dispose().
       expect(
         disposalLog,
-        ['stream_canceled', 'timer_canceled', 'cart_disposed'],
+        ['stream_canceled', 'timer_canceled'],
       );
 
       streamController.add(2);
@@ -913,7 +907,208 @@ void main() {
       expect(exception, isA<FlutterError>());
       expect(exception.toString(), contains('setup()'));
     });
+
+    testWidgets('Provide.computed diamond graph is glitch-free and reacts to Provide.value updates', (tester) async {
+      var totalComputes = 0;
+      var shippingComputes = 0;
+      late _MultiFieldState cart;
+
+      Widget buildTree(double unitPrice) {
+        return _wrap(
+          YieldScope(
+            providers: [
+              Provide.value<double>(unitPrice, tag: #unitPrice),
+              Provide.create<_MultiFieldState>((_) {
+                cart = _MultiFieldState()..count = 1;
+                return cart;
+              }),
+              Provide.computed<double>(
+                tag: #subtotal,
+                (s) =>
+                    s.watch<_MultiFieldState>().count *
+                    s.watch<double>(tag: #unitPrice),
+              ),
+              Provide.computed<double>(
+                tag: #tax,
+                (s) => s.watch<double>(tag: #subtotal) * 0.1,
+              ),
+              Provide.computed<double>(
+                tag: #total,
+                (s) {
+                  totalComputes++;
+                  return s.watch<double>(tag: #subtotal) +
+                      s.watch<double>(tag: #tax);
+                },
+              ),
+              Provide.computed<bool>(
+                tag: #freeShipping,
+                (s) => s.watch<double>(tag: #subtotal) >= 50.0,
+              ),
+              Provide.computed<String>(
+                tag: #shippingLabel,
+                (s) {
+                  shippingComputes++;
+                  return s.watch<bool>(tag: #freeShipping) ? 'free' : 'paid';
+                },
+              ),
+            ],
+            child: const _ScopedComputedSummary(),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildTree(10.0));
+      expect(find.text('11.00:paid'), findsOneWidget);
+      expect(totalComputes, 1);
+      expect(shippingComputes, 1);
+
+      // Bump cart count: total computes ONCE (no diamond glitch), shippingLabel bails out.
+      cart.bumpCount();
+      await tester.pump();
+      expect(find.text('22.00:paid'), findsOneWidget);
+      expect(totalComputes, 2);
+      expect(shippingComputes, 1);
+
+      // Update Provide.value unitPrice -> crosses $50 threshold!
+      await tester.pumpWidget(buildTree(30.0));
+      await tester.pump();
+      expect(find.text('66.00:free'), findsOneWidget);
+      expect(totalComputes, 3);
+      expect(shippingComputes, 2);
+    });
+
+    testWidgets('Provide.asyncComputed + Provide.computed currency graph cancels prior token on change', (tester) async {
+      final rateCompleters = <String, Completer<double>>{};
+      final cancelledTokens = <String>[];
+      late _MultiFieldState cart;
+
+      Widget buildTree(String currency) {
+        return _wrap(
+          YieldScope(
+            providers: [
+              Provide.value<String>(currency, tag: #currency),
+              Provide.create<_MultiFieldState>((_) {
+                cart = _MultiFieldState()..count = 2;
+                return cart;
+              }),
+              Provide.computed<double>(
+                tag: #usdTotal,
+                (s) => s.watch<_MultiFieldState>().count * 10.0,
+              ),
+              Provide.asyncComputed<double>(
+                tag: #exchangeRate,
+                (s, token) {
+                  final target = s.watch<String>(tag: #currency);
+                  token.onCancel(() => cancelledTokens.add(target));
+                  return (rateCompleters[target] = Completer<double>()).future;
+                },
+              ),
+              Provide.computed<AsyncState<double>>(
+                tag: #displayTotal,
+                (s) {
+                  final usd = s.watch<double>(tag: #usdTotal);
+                  final rateState = s.watch<AsyncState<double>>(
+                    tag: #exchangeRate,
+                  );
+                  return switch (rateState) {
+                    AsyncData(:final value) => AsyncData(usd * value),
+                    AsyncLoading(:final previous) => AsyncLoading(
+                        previous: previous != null ? usd * previous : null,
+                      ),
+                    AsyncError(:final error, :final stackTrace) =>
+                      AsyncError(error, stackTrace),
+                  };
+                },
+              ),
+            ],
+            child: const _ScopedAsyncTotalView(),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildTree('USD'));
+      expect(find.text('loading'), findsOneWidget);
+
+      rateCompleters['USD']!.complete(1.0);
+      await tester.pumpAndSettle();
+      expect(find.text('20.00'), findsOneWidget);
+
+      // Updating cart recomputes displayTotal synchronously with 0 new FX fetches.
+      cart.bumpCount();
+      await tester.pump();
+      expect(find.text('30.00'), findsOneWidget);
+      expect(rateCompleters.keys, ['USD']);
+
+      // Switch currency to EUR then immediately to JPY -> EUR token is cancelled.
+      await tester.pumpWidget(buildTree('EUR'));
+      await tester.pump();
+      await tester.pumpWidget(buildTree('JPY'));
+      await tester.pump();
+      expect(cancelledTokens, ['EUR']);
+
+      rateCompleters['JPY']!.complete(150.0);
+      await tester.pumpAndSettle();
+      expect(find.text('4500.00'), findsOneWidget);
+    });
+
+    test('YieldContainer supports provideComputed and provideAsyncComputed without widgets', () async {
+      final container = YieldContainer();
+      final cart = container.provide(_MultiFieldState()..count = 3);
+      container.provideComputed<int>(
+        tag: #doubled,
+        (s) => s.watch<_MultiFieldState>().count * 2,
+      );
+      container.provideAsyncComputed<String>(
+        tag: #label,
+        (s, token) async => 'items:${s.watch<int>(tag: #doubled)}',
+      );
+
+      expect(container.read<int>(tag: #doubled), 6);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        (container.read<AsyncState<String>>(tag: #label) as AsyncData<String>)
+            .value,
+        'items:6',
+      );
+
+      cart.bumpCount();
+      expect(container.read<int>(tag: #doubled), 8);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        (container.read<AsyncState<String>>(tag: #label) as AsyncData<String>)
+            .value,
+        'items:8',
+      );
+
+      container.dispose();
+    });
   });
+}
+
+class _ScopedComputedSummary extends StatelessWidget {
+  const _ScopedComputedSummary();
+
+  @override
+  Widget build(BuildContext context) {
+    final total = context.watch<double>(tag: #total);
+    final label = context.watch<String>(tag: #shippingLabel);
+    return Text('${total.toStringAsFixed(2)}:$label');
+  }
+}
+
+class _ScopedAsyncTotalView extends StatelessWidget {
+  const _ScopedAsyncTotalView();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AsyncState<double>>(tag: #displayTotal);
+    return Text(switch (state) {
+      AsyncData(:final value) => value.toStringAsFixed(2),
+      AsyncLoading(:final previous) =>
+        previous != null ? 'prev:${previous.toStringAsFixed(2)}' : 'loading',
+      AsyncError() => 'error',
+    });
+  }
 }
 
 class _MultiFieldState extends YieldState {

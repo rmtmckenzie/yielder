@@ -88,7 +88,8 @@ bool _isReactiveValueType(DartType? type) {
   if (type is! InterfaceType) return false;
   final el = type.element;
   return hasSupertype(el, 'Computed', uriPredicate: isYielderUri) ||
-      hasSupertype(el, 'YieldValue', uriPredicate: isYielderUri);
+      hasSupertype(el, 'YieldValue', uriPredicate: isYielderUri) ||
+      hasSupertype(el, 'AsyncSlot', uriPredicate: isYielderUri);
 }
 
 class _SetupReactiveCollector extends RecursiveAstVisitor<void> {
@@ -148,7 +149,8 @@ class _BuildValueReadFinder extends RecursiveAstVisitor<void> {
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (node.identifier.name == 'value' && node.prefix.element != null) {
+    final name = node.identifier.name;
+    if ((name == 'value' || name == 'state') && node.prefix.element != null) {
       readElements.add(node.prefix.element!);
     }
     super.visitPrefixedIdentifier(node);
@@ -156,7 +158,8 @@ class _BuildValueReadFinder extends RecursiveAstVisitor<void> {
 
   @override
   void visitPropertyAccess(PropertyAccess node) {
-    if (node.propertyName.name == 'value') {
+    final name = node.propertyName.name;
+    if (name == 'value' || name == 'state') {
       final target = node.target;
       if (target is SimpleIdentifier && target.element != null) {
         readElements.add(target.element!);

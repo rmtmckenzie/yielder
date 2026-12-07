@@ -23,7 +23,7 @@ plugins:
 | `yielder_prefer_widget_param` | Replaces with `widget.<member>` / `widgetOf(context).<member>` | Flags accessing widget fields/methods via `this` inside `yield* build(...)` or nested closures in `setup()` (timers, streams, `onDispose`, `effect`), which capture the initial widget instance instead of the latest one. |
 | `yielder_invalid_set_state` | — | Flags calling `setState()` synchronously inside `build()`/`render()`, `onDispose()`, or at the top level of `setup()`. |
 | `yielder_avoid_outer_capture_in_yield_builder` | — | Flags capturing non-const outer variables or widget fields inside `YieldBuilder.setup()`, which freeze across parent rebuilds. |
-| `yielder_unlistened_in_build` | Inserts `yield listen(<var>);` | Flags local `YieldValue` or `Computed` variables read in `build()`/`render()` without `yield listen(...)`. |
+| `yielder_unlistened_in_build` | Inserts `yield listen(<var>);` | Flags local `YieldValue`, `Computed`, or `AsyncSlot` variables read in `build()`/`render()` without `yield listen(...)`. |
 
 ## Running Tests
 

@@ -37,17 +37,22 @@ void _flushPending() {
   }
 }
 
+abstract interface class _DirtyTarget {
+  void _markDirty();
+  void _markCheck();
+}
+
 /// Internal 2-phase push-pull reactive node protocol shared by [YieldValue],
-/// [Computed], and [YieldState].
+/// [Computed], [YieldState], and scoped computed cells.
 mixin _ReactiveNode on ChangeNotifier {
   int _version = 0;
-  final Set<Computed<dynamic>> _computedDependents = <Computed<dynamic>>{};
+  final Set<_DirtyTarget> _computedDependents = <_DirtyTarget>{};
 
-  void _addComputedDependent(Computed<dynamic> dependent) {
+  void _addComputedDependent(_DirtyTarget dependent) {
     _computedDependents.add(dependent);
   }
 
-  void _removeComputedDependent(Computed<dynamic> dependent) {
+  void _removeComputedDependent(_DirtyTarget dependent) {
     _computedDependents.remove(dependent);
   }
 
@@ -149,7 +154,7 @@ enum _ComputedState { clean, check, dirty }
 ///   are not notified.
 class Computed<T> extends ChangeNotifier
     with _ReactiveNode
-    implements ValueListenable<T> {
+    implements ValueListenable<T>, _DirtyTarget {
   Computed(
     Iterable<Listenable> dependencies,
     T Function() compute, {
@@ -239,6 +244,7 @@ class Computed<T> extends ChangeNotifier
     });
   }
 
+  @override
   void _markDirty() {
     if (!_isAttached || _disposed) return;
     if (_state != _ComputedState.dirty) {
@@ -252,6 +258,7 @@ class Computed<T> extends ChangeNotifier
     }
   }
 
+  @override
   void _markCheck() {
     if (!_isAttached || _disposed) return;
     if (_state == _ComputedState.clean) {
@@ -332,7 +339,7 @@ class Computed<T> extends ChangeNotifier
   }
 
   @override
-  void _addComputedDependent(Computed<dynamic> dependent) {
+  void _addComputedDependent(_DirtyTarget dependent) {
     super._addComputedDependent(dependent);
     if (!_isAttached) {
       _attach();
@@ -340,7 +347,7 @@ class Computed<T> extends ChangeNotifier
   }
 
   @override
-  void _removeComputedDependent(Computed<dynamic> dependent) {
+  void _removeComputedDependent(_DirtyTarget dependent) {
     super._removeComputedDependent(dependent);
     if (!hasListeners && _computedDependents.isEmpty) {
       _detach();

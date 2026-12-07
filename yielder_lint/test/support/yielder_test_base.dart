@@ -165,6 +165,7 @@ sealed class YieldItem {
 }
 
 YieldItem onDispose(VoidCallback callback) => throw UnimplementedError();
+YieldItem onDisposeAll(Iterable<VoidCallback> callbacks) => throw UnimplementedError();
 YieldItem listen<R>(Listenable listenable, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
 YieldItem sideEffect<R>(Listenable listenable, VoidCallback callback, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
 YieldItem provide<T extends Object>(T value) => throw UnimplementedError();
@@ -213,8 +214,15 @@ abstract class YieldState extends ChangeNotifier {
   void setState([VoidCallback? fn]) {}
 }
 
-class AsyncSlot<T> extends YieldState {
+class AsyncSlot<T> extends YieldState implements ValueListenable<Object> {
   AsyncSlot();
+  Object get state => Object();
+  @override
+  Object get value => Object();
+}
+
+class AsyncPool<K, T> extends YieldState {
+  AsyncPool();
 }
 
 class YieldValue<T> extends ChangeNotifier implements ValueListenable<T> {

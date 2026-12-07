@@ -38,12 +38,6 @@ class _DerivedCounterState extends YieldState {
     yield onDispose(() => log.add('$prefix:first'));
     yield onDispose(() => log.add('$prefix:second'));
   }
-
-  @override
-  void dispose() {
-    log.add('derived:disposed');
-    super.dispose();
-  }
 }
 
 class _ThrowingState extends YieldState {
@@ -55,12 +49,6 @@ class _ThrowingState extends YieldState {
   Iterable<YieldItem> setup(YieldReader scope) sync* {
     yield onDispose(() => log.add('rolled_back'));
     throw StateError('boom');
-  }
-
-  @override
-  void dispose() {
-    log.add('throwing_disposed');
-    super.dispose();
   }
 }
 
@@ -142,7 +130,7 @@ void main() {
       expect(container.disposed, isTrue);
       expect(counter.disposed, isTrue);
       expect(derived.disposed, isTrue);
-      expect(log, ['tag:second', 'tag:first', 'derived:disposed']);
+      expect(log, ['tag:second', 'tag:first']);
 
       // Listeners were unsubscribed on dispose.
       counter.increment();
@@ -172,7 +160,7 @@ void main() {
         () => container.provide(_ThrowingState(log)),
         throwsStateError,
       );
-      expect(log, ['rolled_back', 'throwing_disposed']);
+      expect(log, ['rolled_back']);
       container.dispose();
     });
   });

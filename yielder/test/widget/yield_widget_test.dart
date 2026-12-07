@@ -615,7 +615,7 @@ void main() {
                         setup: (childCtx, _) sync* {
                           childCtx
                               .read<AsyncSlot<String>>()
-                              .run(() => completer.future);
+                              .run((_) => completer.future);
                           yield* render((_) => const SizedBox.shrink());
                         },
                       ),
@@ -638,7 +638,7 @@ void main() {
 
     testWidgets('pre-populated AsyncSlot refreshed in descendant setup during startup build does not throw (#3)', (tester) async {
       final slot = AsyncSlot<String>();
-      await slot.run(() async => 'initial');
+      await slot.run((_) async => 'initial');
       final refreshCompleter = Completer<String>();
 
       await tester.pumpWidget(
@@ -661,7 +661,7 @@ void main() {
                         setup: (childCtx, _) sync* {
                           childCtx
                               .read<AsyncSlot<String>>()
-                              .run(() => refreshCompleter.future);
+                              .run((_) => refreshCompleter.future);
                           yield* render((_) => const SizedBox.shrink());
                         },
                       ),

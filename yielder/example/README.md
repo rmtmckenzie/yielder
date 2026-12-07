@@ -7,6 +7,7 @@ An interactive gallery demonstrating every usage pattern in `yielder`:
 - **Scope & State** (`lib/examples/scope_and_state_example.dart`) — `YieldScope`, `Provide.create` / `Provide.value`, interface binding & nested scope shadowing, `context.watch<T>()` in `const` `StatelessWidget`s, `listen(..., select: ...)`, and cross-state `effect`.
 - **Reactive Graph** (`lib/examples/reactive_graph_example.dart`) — `YieldValue<T>`, Record `.computed(...)`, `batch(...)`, glitch-free diamond dependencies, and early-bailout memoization.
 - **AsyncSlot** (`lib/examples/async_slot_example.dart`) — `AsyncSlot<T>` with exhaustive `switch` over sealed `AsyncState<T>` and stale-response race protection.
+- **Async & Computed** (`lib/examples/async_and_scoped_computed_example.dart`) — scoped `Provide.computed` + `Provide.asyncComputed` currency graph, `AsyncSlot.bindStream`, and `AsyncPool<K, T>` concurrent uploads.
 - **Animation** (`lib/examples/animation_example.dart`) — `YieldTickerMixin`, `vsyncOf(context)`, `AnimationController`, `onDispose`, and `TickerMode` muting.
 
 ## Running the Example App

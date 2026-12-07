@@ -117,5 +117,28 @@ class MyWidget extends YieldWidget<MyWidget> {
         ),
       );
     });
+
+    test('flags AsyncSlot read via .state in build() without yield listen()', () async {
+      await harness.assertDiagnostics(
+        r'''
+import 'package:flutter/widgets.dart';
+import 'package:yielder/yielder.dart';
+
+class MyWidget extends YieldWidget<MyWidget> {
+  const MyWidget();
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    final slot = context.read<AsyncSlot<String>>();
+    yield* build((context, widget) {
+      final _ = slot.state;
+      return const SizedBox.shrink();
+    });
+  }
+}
+''',
+        [harness.lint(251, 4)],
+      );
+    });
   });
 }

@@ -24,8 +24,9 @@ class AsyncSlotExample extends YieldWidget<AsyncSlotExample> {
       required Duration delay,
       bool shouldFail = false,
     }) {
-      return slot.run(() async {
+      return slot.run((token) async {
         await Future<void>.delayed(delay);
+        if (token.isCancelled) return '';
         if (shouldFail) {
           throw StateError('$label failed');
         }

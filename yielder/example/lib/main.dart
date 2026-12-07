@@ -3,6 +3,7 @@ import 'package:yielder/yielder.dart';
 
 import 'demo_widgets.dart';
 import 'examples/animation_example.dart';
+import 'examples/async_and_scoped_computed_example.dart';
 import 'examples/async_slot_example.dart';
 import 'examples/counter_example.dart';
 import 'examples/widget_and_lifecycle_example.dart';
@@ -43,6 +44,10 @@ final _examples = <_ExampleEntry>[
   _ExampleEntry(
     title: 'AsyncSlot',
     builder: (_) => const AsyncSlotExample(),
+  ),
+  _ExampleEntry(
+    title: 'Async & Computed',
+    builder: (_) => const AsyncAndScopedComputedExample(),
   ),
   _ExampleEntry(
     title: 'Animation',

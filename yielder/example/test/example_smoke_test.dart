@@ -85,7 +85,23 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Initial fetch completed'), findsOneWidget);
 
-    // 5. Animation
+    // 6. Async & Computed
+    await tester.tap(find.text('Async & Computed'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text('Items: 1 | Total: USD 10.00'), findsOneWidget);
+    expect(find.text('Stream: Inbox: 3 notes'), findsOneWidget);
+
+    await tester.tap(find.text('Add Item'));
+    await tester.pump();
+    expect(find.text('Items: 2 | Total: USD 20.00'), findsOneWidget);
+
+    await tester.tap(find.text('EUR'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text('Items: 2 | Total: EUR 18.00'), findsOneWidget);
+
+    // 7. Animation
     await tester.tap(find.text('Animation'));
     await tester.pump();
     expect(find.text('Progress: 0%'), findsOneWidget);

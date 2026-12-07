@@ -15,6 +15,11 @@ final class _DisposeItem extends YieldItem {
   final VoidCallback callback;
 }
 
+final class _DisposeAllItem extends YieldItem {
+  const _DisposeAllItem(this.callbacks);
+  final Iterable<VoidCallback> callbacks;
+}
+
 final class _WidgetDisposeItem extends YieldItem {
   const _WidgetDisposeItem(this.callback);
   final void Function(Object widget) callback;
@@ -116,6 +121,36 @@ final class _ProvideItem extends YieldItem {
   final bool managed;
 }
 
+final class _ProvideComputedItem<T extends Object> extends YieldItem {
+  const _ProvideComputedItem(
+    this.type,
+    this.compute, {
+    this.tag,
+    this.equals,
+  });
+  final Type type;
+  final T Function(YieldWatchScope scope) compute;
+  final Object? tag;
+  final bool Function(T previous, T next)? equals;
+
+  _ScopedComputed<T> _createCell(_ScopeLookup lookup) =>
+      _ScopedComputed<T>(lookup, compute, equals: equals);
+}
+
+final class _ProvideAsyncComputedItem<T extends Object> extends YieldItem {
+  const _ProvideAsyncComputedItem(
+    this.type,
+    this.compute, {
+    this.tag,
+  });
+  final Type type;
+  final Future<T> Function(YieldWatchScope scope, CancelToken token) compute;
+  final Object? tag;
+
+  _ScopedAsyncComputed<T> _createCell(_ScopeLookup lookup) =>
+      _ScopedAsyncComputed<T>(lookup, compute);
+}
+
 final class _BuildItem extends YieldItem {
   const _BuildItem(this.builder);
   final Widget Function(BuildContext context, Object widget) builder;
@@ -124,6 +159,13 @@ final class _BuildItem extends YieldItem {
 /// Registers [callback] to be invoked in reverse (LIFO) order when the owning
 /// element unmounts, or if `setup()` throws mid-execution.
 YieldItem onDispose(VoidCallback callback) => _DisposeItem(callback);
+
+/// Registers multiple [callbacks] to be invoked in reverse (LIFO) order on
+/// unmount or partial-setup failure.
+///
+/// Equivalent to yielding `onDispose(cb)` for each callback in [callbacks].
+YieldItem onDisposeAll(Iterable<VoidCallback> callbacks) =>
+    _DisposeAllItem(callbacks);
 
 /// Subscribes the owning element to [listenable] so notifications trigger a
 /// rebuild, automatically removing the listener on unmount.
@@ -177,6 +219,27 @@ YieldItem provideValue<T extends Object>(T value, {Object? tag}) {
   final key = T == Object ? value.runtimeType : T;
   return _ProvideItem(key, value, tag: tag);
 }
+
+/// Exposes a derived, glitch-free push-pull computed value keyed by `(T, tag)`.
+///
+/// Dependencies read via `scope.watch<...>()` inside [compute] are tracked
+/// explicitly (with zero ambient globals). Descendants read the latest computed
+/// value via `context.watch<T>(tag: tag)` or `context.read<T>(tag: tag)`.
+YieldItem provideComputed<T extends Object>(
+  T Function(YieldWatchScope scope) compute, {
+  Object? tag,
+  bool Function(T previous, T next)? equals,
+}) => _ProvideComputedItem<T>(T, compute, tag: tag, equals: equals);
+
+/// Exposes an asynchronous derived value keyed by `(AsyncState<T>, tag)`.
+///
+/// Re-runs [compute] (cancelling the previous [CancelToken]) whenever any
+/// synchronously `scope.watch<...>()`-ed dependency changes. Descendants read
+/// it via `context.watch<AsyncState<T>>(tag: tag)`.
+YieldItem provideAsyncComputed<T extends Object>(
+  Future<T> Function(YieldWatchScope scope, CancelToken token) compute, {
+  Object? tag,
+}) => _ProvideAsyncComputedItem<T>(AsyncState<T>, compute, tag: tag);
 
 /// Registers a repeating render closure that does not depend on widget fields
 /// (for example inside [YieldBuilder] or field-less [YieldWidget]s).

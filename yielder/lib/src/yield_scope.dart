@@ -1,5 +1,411 @@
 part of '../yielder.dart';
 
+/// Reactive dependency lookup interface passed to [Provide.computed],
+/// [Provide.asyncComputed], [provideComputed], and [provideAsyncComputed].
+///
+/// Dependencies read via [watch] / [maybeWatch] are tracked explicitly on the
+/// owning computed node (zero ambient globals).
+abstract interface class YieldWatchScope implements YieldReader {
+  /// Returns the nearest provided instance of type [T] (and optional [tag])
+  /// and registers it as a reactive dependency of the enclosing computed node.
+  T watch<T extends Object>({Object? tag});
+
+  /// Like [watch], but returns `null` if no ancestor provides `(T, tag)`.
+  T? maybeWatch<T extends Object>({Object? tag});
+}
+
+/// Internal lookup bridge used by [_ScopedComputed] and [_ScopedAsyncComputed]
+/// to resolve both raw values and reactive listenables from a [_YieldElement]
+/// or [YieldContainer].
+abstract interface class _ScopeLookup {
+  Object? lookupRaw((Type, Object?) key);
+  Listenable? lookupListenable((Type, Object?) key);
+}
+
+abstract class _ScopedValueCell<T extends Object> extends ChangeNotifier
+    with _ReactiveNode {
+  T get currentValue;
+}
+
+final class _RecordingWatchScope implements YieldWatchScope {
+  _RecordingWatchScope(this._lookup, this._ownerLabel);
+
+  final _ScopeLookup _lookup;
+  final String _ownerLabel;
+  final Set<Listenable> watched = <Listenable>{};
+  bool closed = false;
+
+  void _assertOpen() {
+    if (closed) {
+      throw StateError(
+        'Cannot call scope.watch() asynchronously after the synchronous phase '
+        'of $_ownerLabel. Read all watched dependencies before the first await.',
+      );
+    }
+  }
+
+  @override
+  T read<T extends Object>({Object? tag}) {
+    final value = maybeRead<T>(tag: tag);
+    if (value == null) {
+      final tagSuffix = tag == null ? '' : ' (tag: $tag)';
+      throw StateError('No provider of type $T$tagSuffix found in scope.');
+    }
+    return value;
+  }
+
+  @override
+  T? maybeRead<T extends Object>({Object? tag}) {
+    final raw = _lookup.lookupRaw((T, tag));
+    if (raw == null) return null;
+    if (raw is _ScopedValueCell) return raw.currentValue as T;
+    return raw as T;
+  }
+
+  @override
+  T watch<T extends Object>({Object? tag}) {
+    final value = maybeWatch<T>(tag: tag);
+    if (value == null) {
+      final tagSuffix = tag == null ? '' : ' (tag: $tag)';
+      throw StateError('No provider of type $T$tagSuffix found in scope.');
+    }
+    return value;
+  }
+
+  @override
+  T? maybeWatch<T extends Object>({Object? tag}) {
+    _assertOpen();
+    final key = (T, tag);
+    final raw = _lookup.lookupRaw(key);
+    if (raw == null) return null;
+    final listenable = _lookup.lookupListenable(key);
+    if (listenable != null) {
+      watched.add(listenable);
+    }
+    if (raw is _ScopedValueCell) return raw.currentValue as T;
+    return raw as T;
+  }
+}
+
+final class _ScopedComputed<T extends Object> extends _ScopedValueCell<T>
+    implements _DirtyTarget {
+  _ScopedComputed(
+    this._lookup,
+    this._compute, {
+    bool Function(T previous, T next)? equals,
+  }) : _equals = equals;
+
+  final _ScopeLookup _lookup;
+  final T Function(YieldWatchScope scope) _compute;
+  final bool Function(T previous, T next)? _equals;
+
+  _ComputedState _state = _ComputedState.dirty;
+  bool _hasValue = false;
+  bool _isComputing = false;
+  bool _disposed = false;
+  int _lastNotifiedVersion = 0;
+  late T _value;
+  Set<Listenable> _deps = <Listenable>{};
+  Map<_ReactiveNode, int> _depVersions = <_ReactiveNode, int>{};
+
+  @override
+  T get currentValue {
+    _recomputeIfNeeded();
+    return _value;
+  }
+
+  void _recomputeIfNeeded() {
+    if (_disposed) return;
+    if (_state == _ComputedState.clean && _hasValue) return;
+
+    if (_state == _ComputedState.check && _hasValue) {
+      var anyChanged = false;
+      for (final dep in _deps) {
+        if (dep is _ScopedComputed<dynamic>) {
+          dep._recomputeIfNeeded();
+        } else if (dep is Computed<dynamic>) {
+          dep._recomputeIfNeeded();
+        }
+        if (dep is _ReactiveNode) {
+          if (_depVersions[dep] != dep._version) {
+            anyChanged = true;
+          }
+        }
+      }
+      if (!anyChanged) {
+        _state = _ComputedState.clean;
+        return;
+      }
+    } else {
+      for (final dep in _deps) {
+        if (dep is _ScopedComputed<dynamic>) {
+          dep._recomputeIfNeeded();
+        } else if (dep is Computed<dynamic>) {
+          dep._recomputeIfNeeded();
+        }
+      }
+    }
+
+    if (_isComputing) {
+      throw StateError('Circular dependency detected in Provide.computed<$T>.');
+    }
+    _isComputing = true;
+    final recorder = _RecordingWatchScope(_lookup, 'Provide.computed<$T>');
+    final T next;
+    try {
+      next = _compute(recorder);
+    } finally {
+      recorder.closed = true;
+      _isComputing = false;
+    }
+
+    _syncDeps(recorder.watched);
+    _state = _ComputedState.clean;
+
+    if (!_hasValue) {
+      _value = next;
+      _hasValue = true;
+      return;
+    }
+
+    final eq = _equals;
+    final same = eq != null ? eq(_value, next) : _value == next;
+    if (!same) {
+      _value = next;
+      _version++;
+    }
+  }
+
+  void _syncDeps(Set<Listenable> nextDeps) {
+    for (final oldDep in _deps) {
+      if (!nextDeps.contains(oldDep)) {
+        if (oldDep is _ReactiveNode) {
+          oldDep._removeComputedDependent(this);
+        } else {
+          oldDep.removeListener(_onExternalDepNotify);
+        }
+      }
+    }
+    for (final newDep in nextDeps) {
+      if (!_deps.contains(newDep)) {
+        if (newDep is _ReactiveNode) {
+          newDep._addComputedDependent(this);
+        } else {
+          newDep.addListener(_onExternalDepNotify);
+        }
+      }
+    }
+    _deps = nextDeps;
+    _depVersions = <_ReactiveNode, int>{
+      for (final dep in _deps)
+        if (dep is _ReactiveNode) dep: dep._version,
+    };
+  }
+
+  void _onExternalDepNotify() {
+    if (_disposed) return;
+    batch(() {
+      _markDirty();
+    });
+  }
+
+  @override
+  void _markDirty() {
+    if (_disposed) return;
+    if (_state != _ComputedState.dirty) {
+      _state = _ComputedState.dirty;
+      for (final dep in _computedDependents.toList(growable: false)) {
+        dep._markCheck();
+      }
+    }
+    if (hasListeners) {
+      _pendingFlush.add(this);
+    }
+  }
+
+  @override
+  void _markCheck() {
+    if (_disposed) return;
+    if (_state == _ComputedState.clean) {
+      _state = _ComputedState.check;
+      for (final dep in _computedDependents.toList(growable: false)) {
+        dep._markCheck();
+      }
+    }
+    if (hasListeners) {
+      _pendingFlush.add(this);
+    }
+  }
+
+  @override
+  void _flushNotification() {
+    if (_disposed || !hasListeners) return;
+    _recomputeIfNeeded();
+    if (_version != _lastNotifiedVersion) {
+      _lastNotifiedVersion = _version;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final dep in _deps) {
+      if (dep is _ReactiveNode) {
+        dep._removeComputedDependent(this);
+      } else {
+        dep.removeListener(_onExternalDepNotify);
+      }
+    }
+    _deps = <Listenable>{};
+    _depVersions = <_ReactiveNode, int>{};
+    super.dispose();
+  }
+}
+
+final class _ScopedAsyncComputed<T extends Object>
+    extends _ScopedValueCell<AsyncState<T>>
+    implements _DirtyTarget {
+  _ScopedAsyncComputed(this._lookup, this._compute) {
+    _slot.addListener(_onSlotChanged);
+    _trigger();
+  }
+
+  final _ScopeLookup _lookup;
+  final Future<T> Function(YieldWatchScope scope, CancelToken token) _compute;
+  final AsyncSlot<T> _slot = AsyncSlot<T>();
+
+  bool _disposed = false;
+  bool _dirty = false;
+  Set<Listenable> _deps = <Listenable>{};
+  Map<_ReactiveNode, int> _depVersions = <_ReactiveNode, int>{};
+
+  @override
+  AsyncState<T> get currentValue => _slot.state;
+
+  void _onSlotChanged() {
+    if (_disposed) return;
+    _bumpAndPropagate();
+  }
+
+  void _trigger() {
+    if (_disposed) return;
+    _dirty = false;
+    unawaited(
+      _slot.run((token) {
+        final recorder = _RecordingWatchScope(
+          _lookup,
+          'Provide.asyncComputed<$T>',
+        );
+        try {
+          final future = _compute(recorder, token);
+          recorder.closed = true;
+          _syncDeps(recorder.watched);
+          return future;
+        } catch (_) {
+          recorder.closed = true;
+          _syncDeps(recorder.watched);
+          rethrow;
+        }
+      }),
+    );
+  }
+
+  void _syncDeps(Set<Listenable> nextDeps) {
+    for (final oldDep in _deps) {
+      if (!nextDeps.contains(oldDep)) {
+        if (oldDep is _ReactiveNode) {
+          oldDep._removeComputedDependent(this);
+        } else {
+          oldDep.removeListener(_onExternalDepNotify);
+        }
+      }
+    }
+    for (final newDep in nextDeps) {
+      if (!_deps.contains(newDep)) {
+        if (newDep is _ReactiveNode) {
+          newDep._addComputedDependent(this);
+        } else {
+          newDep.addListener(_onExternalDepNotify);
+        }
+      }
+    }
+    _deps = nextDeps;
+    _depVersions = <_ReactiveNode, int>{
+      for (final dep in _deps)
+        if (dep is _ReactiveNode) dep: dep._version,
+    };
+  }
+
+  void _onExternalDepNotify() {
+    if (_disposed) return;
+    batch(() {
+      _markDirty();
+    });
+  }
+
+  @override
+  void _markDirty() {
+    if (_disposed) return;
+    _dirty = true;
+    _pendingFlush.add(this);
+  }
+
+  @override
+  void _markCheck() {
+    if (_disposed) return;
+    _dirty = true;
+    _pendingFlush.add(this);
+  }
+
+  @override
+  void _flushNotification() {
+    if (_disposed) return;
+    if (_dirty) {
+      _dirty = false;
+      var anyChanged = _deps.isEmpty;
+      for (final dep in _deps) {
+        if (dep is _ScopedComputed<dynamic>) {
+          dep._recomputeIfNeeded();
+        } else if (dep is Computed<dynamic>) {
+          dep._recomputeIfNeeded();
+        }
+        if (dep is _ReactiveNode) {
+          if (_depVersions[dep] != dep._version) {
+            anyChanged = true;
+          }
+        } else {
+          anyChanged = true;
+        }
+      }
+      if (anyChanged) {
+        _trigger();
+      }
+      return;
+    }
+    super._flushNotification();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final dep in _deps) {
+      if (dep is _ReactiveNode) {
+        dep._removeComputedDependent(this);
+      } else {
+        dep.removeListener(_onExternalDepNotify);
+      }
+    }
+    _deps = <Listenable>{};
+    _depVersions = <_ReactiveNode, int>{};
+    _slot.removeListener(_onSlotChanged);
+    _slot.dispose();
+    super.dispose();
+  }
+}
+
 /// Typed dependency descriptor used by [YieldScope].
 @immutable
 sealed class Provide<T extends Object> {
@@ -10,15 +416,6 @@ sealed class Provide<T extends Object> {
   final Object? tag;
 
   /// Creates an instance of [T] during [YieldScope.setup].
-  ///
-  /// If the created instance is a [YieldState], its [YieldState.setup] is
-  /// flattened into the scope and its [YieldState.dispose] is automatically
-  /// registered for unmount.
-  ///
-  /// The instance is exposed keyed by `(T, tag)` (not `instance.runtimeType`,
-  /// unless `T == Object`), enabling interface registration such as
-  /// `Provide.create<AuthRepo>((_) => ApiAuthRepo())` or dot-shorthand
-  /// `.create<AuthRepo>((_) => ApiAuthRepo())`.
   static Provide<T> create<T extends Object>(
     T Function(BuildContext context) create, {
     Object? tag,
@@ -26,14 +423,23 @@ sealed class Provide<T extends Object> {
 
   /// Exposes an existing [value] keyed by `(T, tag)` without running setup or
   /// disposing it on unmount.
-  ///
-  /// If the parent rebuilds [YieldScope] with a new [Provide.value] instance
-  /// for the same `(T, tag)`, the scope updates its stored value in-place so
-  /// subsequent `context.read<T>()` calls see the latest value. Note that
-  /// `context.read<T>()` is non-listening; use `context.watch<T>()` or
-  /// `yield listen(...)` for reactive rebuilds.
   static Provide<T> value<T extends Object>(T value, {Object? tag}) =>
       _ValueProvide<T>(value, tag: tag);
+
+  /// Exposes a derived, glitch-free push-pull computed value keyed by
+  /// `(T, tag)`.
+  static Provide<T> computed<T extends Object>(
+    T Function(YieldWatchScope scope) compute, {
+    Object? tag,
+    bool Function(T previous, T next)? equals,
+  }) => _ComputedProvide<T>(compute, tag: tag, equals: equals);
+
+  /// Exposes an asynchronous derived value keyed by `(AsyncState<T>, tag)`
+  /// backed by an internal [AsyncSlot] and [CancelToken].
+  static Provide<AsyncState<T>> asyncComputed<T extends Object>(
+    Future<T> Function(YieldWatchScope scope, CancelToken token) compute, {
+    Object? tag,
+  }) => _AsyncComputedProvide<T>(compute, tag: tag);
 
   YieldItem _mount(BuildContext context);
 }
@@ -66,6 +472,33 @@ final class _ValueProvide<T extends Object> extends Provide<T> {
   }
 }
 
+final class _ComputedProvide<T extends Object> extends Provide<T> {
+  const _ComputedProvide(
+    this._compute, {
+    super.tag,
+    bool Function(T previous, T next)? equals,
+  })  : _equals = equals,
+        super._();
+
+  final T Function(YieldWatchScope scope) _compute;
+  final bool Function(T previous, T next)? _equals;
+
+  @override
+  YieldItem _mount(BuildContext context) =>
+      _ProvideComputedItem<T>(T, _compute, tag: tag, equals: _equals);
+}
+
+final class _AsyncComputedProvide<T extends Object>
+    extends Provide<AsyncState<T>> {
+  const _AsyncComputedProvide(this._compute, {super.tag}) : super._();
+
+  final Future<T> Function(YieldWatchScope scope, CancelToken token) _compute;
+
+  @override
+  YieldItem _mount(BuildContext context) =>
+      _ProvideAsyncComputedItem<T>(AsyncState<T>, _compute, tag: tag);
+}
+
 /// Internal [InheritedModel] carrying the local `(Type, tag)` registry, a
 /// per-key version snapshot for reactive [Provide.value] updates, and a pointer
 /// to the nearest ancestor [_YieldScope] element for parent-chain lookup.
@@ -74,12 +507,14 @@ class _YieldScope extends InheritedModel<(Type, Object?)> {
     required this.registry,
     required this.versions,
     required this.parentElement,
+    this.owner,
     required super.child,
   });
 
   final Map<(Type, Object?), Object> registry;
   final Map<(Type, Object?), int> versions;
   final InheritedElement? parentElement;
+  final _YieldElement<dynamic>? owner;
 
   Object? lookup((Type, Object?) key) {
     final local = registry[key];
@@ -279,10 +714,14 @@ extension YieldContextExt on BuildContext {
     final self = this;
     if (self is _YieldElement) {
       final local = self._provided[key];
-      if (local != null) return local as T;
+      if (local != null) {
+        return (local is _ScopedValueCell ? local.currentValue : local) as T;
+      }
     }
     final scope = getInheritedWidgetOfExactType<_YieldScope>();
-    return scope?.lookup(key) as T?;
+    final found = scope?.lookup(key);
+    if (found == null) return null;
+    return (found is _ScopedValueCell ? found.currentValue : found) as T;
   }
 
   /// Returns the nearest provided instance of type [T] (and optional [tag])
@@ -312,7 +751,7 @@ extension YieldContextExt on BuildContext {
       final local = self._provided[key];
       if (local != null) {
         self._watchLocal(key, local);
-        return local as T;
+        return (local is _ScopedValueCell ? local.currentValue : local) as T;
       }
     }
 
@@ -322,7 +761,7 @@ extension YieldContextExt on BuildContext {
       final value = scope.registry[key];
       if (value != null) {
         dependOnInheritedElement(element, aspect: key);
-        return value as T;
+        return (value is _ScopedValueCell ? value.currentValue : value) as T;
       }
       element = scope.parentElement;
     }

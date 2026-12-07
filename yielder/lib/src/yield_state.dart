@@ -52,9 +52,17 @@ abstract class YieldState extends ChangeNotifier with _ReactiveNode {
     super._flushNotification();
   }
 
+  /// Internal cleanup hook for built-in [YieldState] subclasses such as
+  /// [AsyncSlot] and [AsyncPool]. External subclasses should register cleanup
+  /// via `yield onDispose(...)` in [setup].
+  void _onDispose() {}
+
   @override
+  @nonVirtual
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
+    _onDispose();
     super.dispose();
   }
 }
@@ -62,7 +70,7 @@ abstract class YieldState extends ChangeNotifier with _ReactiveNode {
 /// Standalone, widget-free [YieldReader] container for mounting and testing
 /// [YieldState]s (including cross-state `effect` reactions and LIFO `onDispose`
 /// cleanup) without pumping a Flutter widget tree.
-class YieldContainer implements YieldReader {
+class YieldContainer implements YieldReader, _ScopeLookup {
   YieldContainer({YieldContainer? parent}) : _parent = parent;
 
   final YieldContainer? _parent;
@@ -91,6 +99,54 @@ class YieldContainer implements YieldReader {
     return value;
   }
 
+  /// Registers a derived, glitch-free push-pull computed value under `(T, tag)`.
+  void provideComputed<T extends Object>(
+    T Function(YieldWatchScope scope) compute, {
+    Object? tag,
+    bool Function(T previous, T next)? equals,
+  }) {
+    _assertNotDisposed();
+    final key = (T, tag);
+    assert(
+      !_provided.containsKey(key),
+      'Duplicate provider for $T${tag == null ? '' : ' (tag: $tag)'} '
+      'in YieldContainer.',
+    );
+    final cell = _ScopedComputed<T>(this, compute, equals: equals);
+    _disposers.add(cell.dispose);
+    _provided[key] = cell;
+  }
+
+  /// Registers an asynchronous derived value under `(AsyncState<T>, tag)`.
+  void provideAsyncComputed<T extends Object>(
+    Future<T> Function(YieldWatchScope scope, CancelToken token) compute, {
+    Object? tag,
+  }) {
+    _assertNotDisposed();
+    final key = (AsyncState<T>, tag);
+    assert(
+      !_provided.containsKey(key),
+      'Duplicate provider for AsyncState<$T>${tag == null ? '' : ' (tag: $tag)'} '
+      'in YieldContainer.',
+    );
+    final cell = _ScopedAsyncComputed<T>(this, compute);
+    _disposers.add(cell.dispose);
+    _provided[key] = cell;
+  }
+
+  @override
+  Object? lookupRaw((Type, Object?) key) {
+    final local = _provided[key];
+    if (local != null) return local;
+    return _parent?.lookupRaw(key);
+  }
+
+  @override
+  Listenable? lookupListenable((Type, Object?) key) {
+    final raw = lookupRaw(key);
+    return raw is Listenable ? raw : null;
+  }
+
   @override
   T read<T extends Object>({Object? tag}) {
     final value = maybeRead<T>(tag: tag);
@@ -105,10 +161,9 @@ class YieldContainer implements YieldReader {
 
   @override
   T? maybeRead<T extends Object>({Object? tag}) {
-    final key = (T, tag);
-    final local = _provided[key];
-    if (local != null) return local as T;
-    return _parent?.maybeRead<T>(tag: tag);
+    final raw = lookupRaw((T, tag));
+    if (raw == null) return null;
+    return (raw is _ScopedValueCell ? raw.currentValue : raw) as T;
   }
 
   /// Unsubscribes all listeners and runs registered disposers in LIFO order.
@@ -170,12 +225,24 @@ class YieldContainer implements YieldReader {
     switch (item) {
       case _DisposeItem(:final callback):
         _disposers.add(callback);
+      case _DisposeAllItem(:final callbacks):
+        _disposers.addAll(callbacks);
       case _EffectItem():
         final listener = item._createListener();
         item.listenable.addListener(listener);
         _unsubscribers.add(() => item.listenable.removeListener(listener));
       case _ProvideItem(:final type, :final value, :final tag, :final managed):
         _mountProvide((type, tag), value, managed: managed);
+      case _ProvideComputedItem():
+        final key = (item.type, item.tag);
+        final cell = item._createCell(this);
+        _disposers.add(cell.dispose);
+        _provided[key] = cell;
+      case _ProvideAsyncComputedItem():
+        final key = (item.type, item.tag);
+        final cell = item._createCell(this);
+        _disposers.add(cell.dispose);
+        _provided[key] = cell;
       case _ListenItem():
         throw StateError(
           'Cannot yield listen() inside YieldContainer; use effect() in YieldState.setup().',
@@ -187,90 +254,6 @@ class YieldContainer implements YieldReader {
         throw StateError(
           'Widget-only directive ${item.runtimeType} is not supported in YieldContainer.',
         );
-    }
-  }
-}
-
-/// Sealed representation of an asynchronous operation's state.
-sealed class AsyncState<T> {
-  const AsyncState();
-}
-
-/// Loading state of an [AsyncSlot].
-///
-/// When refreshing after a prior [AsyncData], [previous] holds the last
-/// resolved value so UIs can render stale-while-revalidate views without
-/// losing the previous content.
-final class AsyncLoading<T> extends AsyncState<T> {
-  const AsyncLoading({this.previous});
-
-  /// The last resolved value before this load started, or `null` on the
-  /// initial load or after an error.
-  final T? previous;
-}
-
-/// Resolved data state of an [AsyncSlot].
-final class AsyncData<T> extends AsyncState<T> {
-  const AsyncData(this.value);
-
-  /// The resolved value.
-  final T value;
-}
-
-/// Error state of an [AsyncSlot].
-final class AsyncError<T> extends AsyncState<T> {
-  const AsyncError(this.error, this.stackTrace);
-
-  /// The thrown error object.
-  final Object error;
-
-  /// The stack trace associated with [error].
-  final StackTrace stackTrace;
-}
-
-/// A [YieldState] managing an [AsyncState] with built-in race-condition and
-/// disposal protection.
-class AsyncSlot<T> extends YieldState {
-  AsyncState<T> _state = AsyncLoading<T>();
-  int _callId = 0;
-
-  /// The current asynchronous state.
-  AsyncState<T> get state => _state;
-
-  /// Executes [task], transitioning [state] to [AsyncLoading] (preserving any
-  /// prior [AsyncData.value] in [AsyncLoading.previous]) and then to
-  /// [AsyncData] or [AsyncError] upon completion.
-  ///
-  /// If [run] is called again before an earlier invocation completes, the
-  /// stale result is silently discarded. If this slot is disposed mid-flight,
-  /// completion is ignored.
-  Future<void> run(Future<T> Function() task) async {
-    if (disposed) return;
-    final id = ++_callId;
-    final previous = switch (_state) {
-      AsyncData(:final value) => value,
-      AsyncLoading(:final previous) => previous,
-      AsyncError() => null,
-    };
-
-    final alreadyMatchingLoading =
-        _state is AsyncLoading<T> && previous == null;
-    if (!alreadyMatchingLoading) {
-      _state = AsyncLoading<T>(previous: previous);
-      Future<void>.microtask(() {
-        if (!disposed && id == _callId && _state is AsyncLoading<T>) {
-          _bumpAndPropagate();
-        }
-      });
-    }
-
-    try {
-      final result = await task();
-      if (disposed || id != _callId) return;
-      setState(() => _state = AsyncData<T>(result));
-    } catch (error, stackTrace) {
-      if (disposed || id != _callId) return;
-      setState(() => _state = AsyncError<T>(error, stackTrace));
     }
   }
 }

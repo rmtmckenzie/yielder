@@ -76,6 +76,7 @@ class CartView extends StatelessWidget {
 | Directive | Usage | Behavior |
 | --- | --- | --- |
 | `onDispose(cb)` | `yield onDispose(...)` | Runs `cb` in reverse (LIFO) order on unmount or partial-setup failure. |
+| `onDisposeAll(cbs)` | `yield onDisposeAll([...])` | Registers multiple cleanup callbacks in LIFO order in one line. |
 | `onDisposeWidget(cb)` | `yield onDisposeWidget((w) => ...)` | Instance method on `YieldWidget<W>`: runs `cb` in LIFO order on unmount with the latest typed `W` widget instance. |
 | `listen(listenable, {select, equals})` | `yield listen(...)` | Rebuilds the owning widget when `listenable` notifies (or when the `select`ed value changes); removes listener on unmount. |
 | `effect(listenable, fn, {select, equals})` | `yield effect(a, fn)` | Runs `fn` when `listenable` notifies (or when the `select`ed value changes) without rebuilding the host; on `YieldWidget<W>`, passes the latest `(widget) => ...`. |
@@ -83,12 +84,15 @@ class CartView extends StatelessWidget {
 | `widgetOf(context)` | `widgetOf(context)` | Instance method on `YieldWidget<W>`: reads the latest typed `W` widget inside timers, streams, `onDispose`, or async callbacks in `setup()`. |
 | `provide<T>(value)` | `yield provide(s)` | Exposes `value` under type `T`; if it is a `YieldState`, also runs `setup(scope)` and schedules `dispose()` on unmount. |
 | `provideValue<T>(value)` | `yield provideValue<T>(v)` | Exposes `value` under type `T` without setup or disposal. |
+| `provideComputed<T>(fn)` | `yield provideComputed((s) => ...)` | Exposes a lazy, push-pull derived value tracked via explicit `s.watch<T>()`. |
+| `provideAsyncComputed<T>(fn)` | `yield provideAsyncComputed((s, token) async => ...)` | Exposes an `AsyncState<T>` derived asynchronously with automatic `CancelToken` cancellation. |
 | `build(builder)` | `yield* build(...)` | Instance method on `YieldWidget<W>`: registers the render closure with typed `(context, widget)`. |
 | `render(builder)` | `yield* render(...)` | Top-level directive for `YieldBuilder` (or field-less widgets): registers `(context) => Widget`. |
 
 ### Async, Animations & Tagged Providers
 
-- **`AsyncSlot<T>` & `AsyncState<T>`**: `YieldState` managing sealed `AsyncLoading({this.previous})` / `AsyncData` / `AsyncError` states with automatic stale-response and post-disposal protection. During a refresh, `AsyncLoading.previous` holds the last resolved value so UIs can render stale-while-revalidate views (`case AsyncLoading(:final previous) when previous != null:`).
+- **`AsyncSlot<T>`, `CancelToken`, `bindStream`, & `AsyncPool<K, T>`**: `AsyncSlot<T>` implements `ValueListenable<AsyncState<T>>`, passes a `CancelToken` to `run((token) async => ...)`, supports `AsyncConcurrency` modes (`restartable`, `droppable`, `coalesce`), and bridges streams via `bindStream(stream)`. `AsyncPool<K, T>` manages concurrent per-ID `AsyncSlot`s with explicit `cancel(id)` / `evict(id)` / `clear()`.
+- **Scoped Computed Providers (`Provide.computed` / `Provide.asyncComputed`)**: Derive sync and async values directly inside `YieldScope` (or `YieldContainer`) via explicit `scope.watch<T>()` with zero ambient globals and glitch-free push-pull updates.
 - **`YieldTickerMixin<W>` & `YieldBuilder.ticker`**: Provides a `TickerProvider` via `vsyncOf(context)` (or `context as TickerProvider` in `YieldBuilder.ticker`) with `TickerMode.getValuesNotifier` support and debug active-ticker unmount assertions.
 - **Tagged Providers & Reactive Lookups**: Pass an optional `tag:` (`String`, `Enum`, etc.) to `Provide.create`, `Provide.value`, `provide`, `provideValue`, `context.read`, `context.maybeRead`, `context.watch`, and `context.maybeWatch`. Inside `build()`, `context.watch<T>()` subscribes reactively to both `Provide.value` updates and `Listenable`/`YieldState` notifications (including inside `const` widgets and plain `StatelessWidget`s).
 - **Push-Pull Derived State (`YieldValue<T>`, `Computed<T>`, `batch`)**: Use `YieldValue<T>` for fine-grained reactive cells (`.update(...)`, `.toggle()`, `.increment()` / `.decrement()`) and `Computed<T>` (via `(a, b).computed((a, b) => ...)` or `[a, b].computed(() => ...)`) for lazy, memoized, glitch-free diamond dependency graphs. Group multi-field mutations with `batch(() { ... })`. Optional postfix `.yieldValue` is available via `import 'package:yielder/extensions.dart';`.

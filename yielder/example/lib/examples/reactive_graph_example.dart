@@ -54,12 +54,13 @@ class CatalogState extends YieldState {
   });
 
   @override
-  void dispose() {
-    items.dispose();
-    query.dispose();
-    category.dispose();
-    selectedId.dispose();
-    super.dispose();
+  Iterable<YieldItem> setup(YieldReader scope) sync* {
+    yield onDisposeAll([
+      items.dispose,
+      query.dispose,
+      category.dispose,
+      selectedId.dispose,
+    ]);
   }
 }
 
@@ -87,9 +88,8 @@ class DiamondPricingState extends YieldState {
   });
 
   @override
-  void dispose() {
-    price.dispose();
-    super.dispose();
+  Iterable<YieldItem> setup(YieldReader scope) sync* {
+    yield onDispose(price.dispose);
   }
 }
 

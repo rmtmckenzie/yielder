@@ -110,7 +110,7 @@ final class _TickerYieldBuilder extends YieldBuilder
 }
 
 class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
-    implements YieldReader {
+    implements YieldReader, _ScopeLookup {
   _YieldElement(W super.widget);
 
   @override
@@ -121,6 +121,37 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
   T? maybeRead<T extends Object>({Object? tag}) =>
       YieldContextExt(this).maybeRead<T>(tag: tag);
 
+  @override
+  Object? lookupRaw((Type, Object?) key) {
+    final local = _provided[key];
+    if (local != null) return local;
+    return getInheritedWidgetOfExactType<_YieldScope>()?.lookup(key);
+  }
+
+  @override
+  Listenable? lookupListenable((Type, Object?) key) {
+    final local = _provided[key];
+    if (local != null) {
+      if (local is Listenable) return local;
+      return _valueNotifiers.putIfAbsent(key, () => YieldValue<Object>(local));
+    }
+    var element = getElementForInheritedWidgetOfExactType<_YieldScope>();
+    while (element != null) {
+      final scope = element.widget as _YieldScope;
+      final found = scope.registry[key];
+      if (found != null) {
+        if (found is Listenable) return found;
+        return scope.owner?._notifierForValue(key, found);
+      }
+      element = scope.parentElement;
+    }
+    return null;
+  }
+
+  YieldValue<Object> _notifierForValue((Type, Object?) key, Object current) {
+    return _valueNotifiers.putIfAbsent(key, () => YieldValue<Object>(current));
+  }
+
   bool _isInitialized = false;
   bool _isMounted = false;
   bool _isSettingUp = false;
@@ -130,6 +161,8 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
   final List<void Function(Object oldWidget, Object newWidget)> _updaters =
       <void Function(Object oldWidget, Object newWidget)>[];
   final Map<(Type, Object?), Object> _provided = <(Type, Object?), Object>{};
+  final Map<(Type, Object?), YieldValue<Object>> _valueNotifiers =
+      <(Type, Object?), YieldValue<Object>>{};
   final Map<(Type, Object?), int> _versions = <(Type, Object?), int>{};
   Map<(Type, Object?), int> _versionsSnapshot = const <(Type, Object?), int>{};
   final Set<(Type, Object?)> _selfWatchedKeys = <(Type, Object?)>{};
@@ -148,6 +181,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     _provided[key] = value;
     _versions[key] = (_versions[key] ?? 0) + 1;
     _versionsSnapshot = Map<(Type, Object?), int>.unmodifiable(_versions);
+    _valueNotifiers[key]?.value = value;
   }
 
   void _watchLocal((Type, Object?) key, Object value) {
@@ -210,6 +244,8 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     switch (item) {
       case _DisposeItem(:final callback):
         _disposers.add(callback);
+      case _DisposeAllItem(:final callbacks):
+        _disposers.addAll(callbacks);
       case _WidgetDisposeItem(:final callback):
         _disposers.add(() => callback(widget));
       case _ListenItem():
@@ -241,6 +277,26 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
           }
         }
         _provided[key] = value;
+      case _ProvideComputedItem():
+        final key = (item.type, item.tag);
+        assert(
+          !_provided.containsKey(key),
+          'Duplicate provider for ${item.type}${item.tag == null ? '' : ' (tag: ${item.tag})'} '
+          'in $widget.',
+        );
+        final cell = item._createCell(this);
+        _disposers.add(cell.dispose);
+        _provided[key] = cell;
+      case _ProvideAsyncComputedItem():
+        final key = (item.type, item.tag);
+        assert(
+          !_provided.containsKey(key),
+          'Duplicate provider for ${item.type}${item.tag == null ? '' : ' (tag: ${item.tag})'} '
+          'in $widget.',
+        );
+        final cell = item._createCell(this);
+        _disposers.add(cell.dispose);
+        _provided[key] = cell;
       case _BuildItem(:final builder):
         assert(
           _builder == null,
@@ -269,6 +325,10 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     _disposers.clear();
     _updaters.clear();
     _provided.clear();
+    for (final n in _valueNotifiers.values) {
+      n.dispose();
+    }
+    _valueNotifiers.clear();
     _versions.clear();
     _versionsSnapshot = const <(Type, Object?), int>{};
     _selfWatchedKeys.clear();
@@ -348,6 +408,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
         registry: _provided,
         versions: _versionsSnapshot,
         parentElement: parentElement,
+        owner: this,
         child: child,
       );
     }
@@ -385,6 +446,10 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     } finally {
       _updaters.clear();
       _provided.clear();
+      for (final n in _valueNotifiers.values) {
+        n.dispose();
+      }
+      _valueNotifiers.clear();
       _versions.clear();
       _versionsSnapshot = const <(Type, Object?), int>{};
       _selfWatchedKeys.clear();

@@ -155,13 +155,14 @@ bool isYieldWidgetBuildStatement(YieldStatement node) {
   return isYielderDirective(expr.methodName.element, 'build');
 }
 
-/// Returns `true` if [node] is a `yield onDispose(...)` or
-/// `yield onDisposeWidget(...)` statement.
+/// Returns `true` if [node] is a `yield onDispose(...)`,
+/// `yield onDisposeAll(...)`, or `yield onDisposeWidget(...)` statement.
 bool isYieldOnDisposeStatement(YieldStatement node) {
   if (node.star != null) return false;
   final expr = node.expression;
   if (expr is! MethodInvocation) return false;
   return isYielderDirective(expr.methodName.element, 'onDispose') ||
+      isYielderDirective(expr.methodName.element, 'onDisposeAll') ||
       isYielderDirective(expr.methodName.element, 'onDisposeWidget');
 }
 
