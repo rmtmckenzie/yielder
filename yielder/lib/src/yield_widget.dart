@@ -12,18 +12,48 @@ abstract class YieldWidget<W extends YieldWidget<W>> extends Widget {
   /// [provide], [provideValue]) and exactly one `yield* build(...)` closure.
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState);
 
-  /// Registers the repeating render closure for this widget with [props]
+  /// Registers the repeating render closure for this widget with [widget]
   /// automatically typed as [W].
   @protected
   Iterable<YieldItem> build(
-    Widget Function(BuildContext context, W props) builder,
+    Widget Function(BuildContext context, W widget) builder,
   ) => _buildDirective<W>(builder);
 
   /// Registers [callback] to run whenever the parent widget updates this
-  /// element, with `oldProps` and `newProps` automatically typed as [W].
+  /// element, with `oldWidget` and `newWidget` automatically typed as [W].
   @protected
-  YieldItem onUpdate(void Function(W oldProps, W newProps) callback) =>
+  YieldItem onUpdate(void Function(W oldWidget, W newWidget) callback) =>
       _onUpdateDirective<W>(callback);
+
+  /// Returns the latest widget instance for [context], typed as [W].
+  ///
+  /// Use inside callbacks registered in [setup] (such as `Timer.periodic`,
+  /// `Stream.listen`, `Future.then`, or `onDispose`) to avoid capturing a stale
+  /// `this`.
+  @protected
+  W widgetOf(BuildContext context) => context.widget as W;
+
+  /// Registers [callback] to be invoked in reverse (LIFO) order on unmount (or
+  /// if [setup] throws mid-execution), passing the latest [W] widget instance.
+  @protected
+  YieldItem onDisposeWidget(void Function(W widget) callback) =>
+      _WidgetDisposeItem((Object w) => callback(w as W));
+
+  /// Attaches [callback] to [listenable] without rebuilding this widget,
+  /// passing the latest [W] widget instance whenever [listenable] notifies (or
+  /// when [select] changes). Automatically removed on unmount.
+  @protected
+  YieldItem effect<R>(
+    Listenable listenable,
+    void Function(W widget) callback, {
+    R Function()? select,
+    bool Function(R previous, R next)? equals,
+  }) => _WidgetEffectItem<R>(
+    listenable,
+    (Object w) => callback(w as W),
+    select: select,
+    equals: equals,
+  );
 
   @override
   ComponentElement createElement() {
@@ -40,7 +70,7 @@ abstract class YieldWidget<W extends YieldWidget<W>> extends Widget {
 ///
 /// Note: [setup] runs once on mount, so avoid capturing mutable or changing
 /// variables from an enclosing `build()` method; extract a [YieldWidget]
-/// subclass with `props` when parent updates are needed.
+/// subclass and read from `widget` when parent updates are needed.
 @immutable
 class YieldBuilder extends YieldWidget<YieldBuilder> {
   const YieldBuilder({
@@ -97,13 +127,13 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
 
   final List<VoidCallback> _unsubscribers = <VoidCallback>[];
   final List<VoidCallback> _disposers = <VoidCallback>[];
-  final List<void Function(Object oldProps, Object newProps)> _updaters =
-      <void Function(Object oldProps, Object newProps)>[];
+  final List<void Function(Object oldWidget, Object newWidget)> _updaters =
+      <void Function(Object oldWidget, Object newWidget)>[];
   final Map<(Type, Object?), Object> _provided = <(Type, Object?), Object>{};
   final Map<(Type, Object?), int> _versions = <(Type, Object?), int>{};
   Map<(Type, Object?), int> _versionsSnapshot = const <(Type, Object?), int>{};
   final Set<(Type, Object?)> _selfWatchedKeys = <(Type, Object?)>{};
-  Widget Function(BuildContext context, Object props)? _builder;
+  Widget Function(BuildContext context, Object widget)? _builder;
 
   void _setState([VoidCallback? fn]) {
     if (!_isMounted || !mounted) return;
@@ -129,7 +159,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
           'which only runs once on mount.',
         ),
         ErrorHint(
-          'Move context.watch<T>() inside yield* build((context, props) => ...), '
+          'Move context.watch<T>() inside yield* build((context, widget) => ...), '
           'or use context.read<T>() + yield listen(...) inside setup().',
         ),
       ]);
@@ -161,7 +191,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
             '$widget finished executing setup() without registering a render closure.',
           ),
           ErrorHint(
-            'Ensure setup() yields exactly one `yield* build((context, props) => ...)` '
+            'Ensure setup() yields exactly one `yield* build((context, widget) => ...)` '
             'or `yield* render((context) => ...)` directive.',
           ),
         ]);
@@ -180,12 +210,18 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     switch (item) {
       case _DisposeItem(:final callback):
         _disposers.add(callback);
+      case _WidgetDisposeItem(:final callback):
+        _disposers.add(() => callback(widget));
       case _ListenItem():
         final listener = item._createListener(_setState);
         item.listenable.addListener(listener);
         _unsubscribers.add(() => item.listenable.removeListener(listener));
       case _EffectItem():
         final listener = item._createListener();
+        item.listenable.addListener(listener);
+        _unsubscribers.add(() => item.listenable.removeListener(listener));
+      case _WidgetEffectItem():
+        final listener = item._createListener(() => widget);
         item.listenable.addListener(listener);
         _unsubscribers.add(() => item.listenable.removeListener(listener));
       case _UpdateItem(:final callback):
@@ -291,7 +327,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
         ),
         ErrorHint(
           'Move calls like Theme.of(context), MediaQuery.of(context), or '
-          'context.watch<T>() inside yield* build((context, props) => ...), '
+          'context.watch<T>() inside yield* build((context, widget) => ...), '
           'or use context.read<T>() for non-listening YieldScope lookups.',
         ),
       ]);

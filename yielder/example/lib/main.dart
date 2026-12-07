@@ -5,7 +5,7 @@ import 'demo_widgets.dart';
 import 'examples/animation_example.dart';
 import 'examples/async_slot_example.dart';
 import 'examples/counter_example.dart';
-import 'examples/props_and_lifecycle_example.dart';
+import 'examples/widget_and_lifecycle_example.dart';
 import 'examples/reactive_graph_example.dart';
 import 'examples/scope_and_state_example.dart';
 
@@ -29,8 +29,8 @@ final _examples = <_ExampleEntry>[
     builder: (_) => const CounterExample(),
   ),
   _ExampleEntry(
-    title: 'Props & Lifecycle',
-    builder: (_) => const PropsAndLifecycleExample(),
+    title: 'Widget & Lifecycle',
+    builder: (_) => const WidgetAndLifecycleExample(),
   ),
   _ExampleEntry(
     title: 'Scope & State',
@@ -78,7 +78,7 @@ class _ExampleGallery extends YieldWidget<_ExampleGallery> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var selectedIndex = 0;
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       final active = _examples[selectedIndex];
 
       return ColoredBox(

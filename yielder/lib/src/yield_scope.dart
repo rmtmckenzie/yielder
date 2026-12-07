@@ -236,9 +236,9 @@ class YieldScope extends YieldWidget<YieldScope> {
     for (final provider in providers) {
       yield provider._mount(context);
     }
-    yield onUpdate((oldProps, newProps) {
+    yield onUpdate((oldWidget, newWidget) {
       final element = context as _YieldElement<YieldScope>;
-      for (final provider in newProps.providers) {
+      for (final provider in newWidget.providers) {
         if (provider is _ValueProvide<Object>) {
           final key = provider._registryKey;
           assert(
@@ -253,7 +253,7 @@ class YieldScope extends YieldWidget<YieldScope> {
         }
       }
     });
-    yield* build((context, props) => props.child);
+    yield* build((context, widget) => widget.child);
   }
 }
 

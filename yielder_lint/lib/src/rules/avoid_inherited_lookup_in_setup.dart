@@ -18,7 +18,7 @@ class AvoidInheritedLookupInSetupRule extends AnalysisRule {
     'yielder_avoid_inherited_lookup_in_setup',
     "Avoid calling '{0}' directly inside setup().",
     correctionMessage:
-        'Move inherited lookups inside yield* build((context, props) => ...), '
+        'Move inherited lookups inside yield* build((context, widget) => ...), '
         'or use context.read<T>() for YieldScope dependencies.',
   );
 
@@ -94,7 +94,7 @@ class _LookupVisitor extends RecursiveAstVisitor<void> {
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
-    // Do not flag calls inside `yield* build((context, props) => ...)` or
+    // Do not flag calls inside `yield* build((context, widget) => ...)` or
     // event callbacks — those execute outside setup().
   }
 

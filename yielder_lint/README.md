@@ -20,7 +20,7 @@ plugins:
 | `yielder_missing_or_duplicate_build` | — | Flags `YieldWidget.setup()` / `YieldBuilder(setup: ...)` that omit `yield* build(...)` or yield `build(...)` more than once. |
 | `yielder_avoid_listen_in_yield_state` | — | Flags `yield listen(...)` inside `YieldState.setup()`, where `yield effect(...)` is almost always intended instead. |
 | `yielder_missing_ticker_mixin` | Adds `with YieldTickerMixin<W>` | Flags creating an `AnimationController` inside a `YieldWidget` that does not mix in `YieldTickerMixin`. |
-| `yielder_prefer_props_in_build` | Replaces with `props.<member>` (or `${props.<member>}`) | Flags accessing widget fields/methods via `this` inside `yield* build(...)`, which captures the initial widget instance instead of the latest `props`. |
+| `yielder_prefer_widget_param` | Replaces with `widget.<member>` / `widgetOf(context).<member>` | Flags accessing widget fields/methods via `this` inside `yield* build(...)` or nested closures in `setup()` (timers, streams, `onDispose`, `effect`), which capture the initial widget instance instead of the latest one. |
 | `yielder_invalid_set_state` | — | Flags calling `setState()` synchronously inside `build()`/`render()`, `onDispose()`, or at the top level of `setup()`. |
 | `yielder_avoid_outer_capture_in_yield_builder` | — | Flags capturing non-const outer variables or widget fields inside `YieldBuilder.setup()`, which freeze across parent rebuilds. |
 | `yielder_unlistened_in_build` | Inserts `yield listen(<var>);` | Flags local `YieldValue` or `Computed` variables read in `build()`/`render()` without `yield listen(...)`. |

@@ -14,7 +14,7 @@ class MissingOrDuplicateBuildRule extends MultiAnalysisRule {
   static const LintCode missingBuildCode = LintCode(
     'yielder_missing_build',
     'YieldWidget.setup() must yield a build(...) closure.',
-    correctionMessage: "Add 'yield* build((context, props) => ...);'.",
+    correctionMessage: "Add 'yield* build((context, widget) => ...);'.",
   );
 
   static const LintCode duplicateBuildCode = LintCode(

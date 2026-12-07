@@ -6,11 +6,13 @@ import 'package:yielder/yielder.dart';
 import '../demo_widgets.dart';
 
 /// Demonstrates:
-/// - Parent prop updates via `props` in `build` and `onUpdate`
-/// - Deterministic LIFO cleanup via `onDispose` (timers)
+/// - Parent widget updates via `widget` in `build` and `onUpdate`
+/// - `YieldWidget.effect((widget) => ...)` reacting to a `YieldValue` with
+///   always-fresh widget fields/callbacks
+/// - Deterministic LIFO cleanup via `onDisposeWidget` and `widgetOf(context)`
 /// - Reading inherited dependencies (`MediaQuery.sizeOf`) safely inside `build`
-class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
-  const PropsAndLifecycleExample({super.key});
+class WidgetAndLifecycleExample extends YieldWidget<WidgetAndLifecycleExample> {
+  const WidgetAndLifecycleExample({super.key});
 
   @override
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
@@ -19,7 +21,12 @@ class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
     var showTimer = true;
     final disposalLog = <String>[];
 
-    yield* build((context, props) {
+    final counter = YieldValue<int>(0);
+    yield onDispose(counter.dispose);
+    var limit = 3;
+    var alertMessage = 'Under limit';
+
+    yield* build((context, widget) {
       // Inherited lookups like MediaQuery.of(context) belong inside build(...),
       // never at the top of setup().
       final width = MediaQuery.sizeOf(context).width.round();
@@ -28,10 +35,10 @@ class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           DemoCard(
-            title: 'Parent Props & onUpdate',
+            title: 'Parent Widget Updates & onUpdate',
             subtitle:
-                'Updating parent props re-runs build and fires onUpdate '
-                'without re-running setup. Viewport width: ${width}px.',
+                'Updating parent widget fields re-runs build and fires '
+                'onUpdate without re-running setup. Viewport width: ${width}px.',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -47,7 +54,51 @@ class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
             ),
           ),
           DemoCard(
-            title: 'onDispose (LIFO Resource Cleanup)',
+            title: 'YieldWidget.effect((widget) => ...)',
+            subtitle:
+                'Bump the counter past the dynamic limit — effect() always '
+                'receives the latest widget instance without capturing stale `this`.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _LimitWatcher(
+                  counter: counter,
+                  limit: limit,
+                  onLimitExceeded: (val, currentLimit) {
+                    setState(
+                      () => alertMessage =
+                          'Exceeded limit $currentLimit (count: $val)',
+                    );
+                  },
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Alert: $alertMessage',
+                  style: const TextStyle(fontSize: 13, color: Color(0xFF2563EB)),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    DemoButton(
+                      label: 'Count +1',
+                      onPressed: counter.increment,
+                    ),
+                    DemoButton(
+                      label: 'Raise Limit ($limit -> ${limit + 2})',
+                      onPressed: () => setState(() {
+                        limit += 2;
+                        alertMessage = 'Under limit';
+                      }),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          DemoCard(
+            title: 'onDisposeWidget & widgetOf(context) (LIFO Cleanup)',
             subtitle:
                 'Toggle the timer widget off to unmount it and observe reverse '
                 'disposal order.',
@@ -96,6 +147,39 @@ class PropsAndLifecycleExample extends YieldWidget<PropsAndLifecycleExample> {
   }
 }
 
+class _LimitWatcher extends YieldWidget<_LimitWatcher> {
+  const _LimitWatcher({
+    required this.counter,
+    required this.limit,
+    required this.onLimitExceeded,
+  });
+
+  final YieldValue<int> counter;
+  final int limit;
+  final void Function(int value, int limit) onLimitExceeded;
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    yield listen(counter);
+    yield effect(counter, (widget) {
+      if (counter.value > widget.limit) {
+        widget.onLimitExceeded(counter.value, widget.limit);
+      }
+    });
+
+    yield* build((context, widget) {
+      return Text(
+        'Count: ${counter.value} / Limit: ${widget.limit}',
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF111827),
+        ),
+      );
+    });
+  }
+}
+
 class _GreetingBanner extends YieldWidget<_GreetingBanner> {
   const _GreetingBanner({required this.name});
 
@@ -105,18 +189,18 @@ class _GreetingBanner extends YieldWidget<_GreetingBanner> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var lastTransition = 'Initial mount';
 
-    yield onUpdate((oldProps, newProps) {
-      if (oldProps.name != newProps.name) {
-        lastTransition = '${oldProps.name} -> ${newProps.name}';
+    yield onUpdate((oldWidget, newWidget) {
+      if (oldWidget.name != newWidget.name) {
+        lastTransition = '${oldWidget.name} -> ${newWidget.name}';
       }
     });
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Hello, ${props.name}!',
+            'Hello, ${widget.name}!',
             style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
@@ -147,17 +231,19 @@ class _LiveTickerCard extends YieldWidget<_LiveTickerCard> {
     });
 
     // Registered first, runs second (LIFO).
-    // Read the latest widget via `context.widget` instead of capturing `this`.
-    yield onDispose(() {
-      (context.widget as _LiveTickerCard).onDisposed('first');
+    // `onDisposeWidget` receives the latest widget instance automatically.
+    yield onDisposeWidget((widget) {
+      widget.onDisposed('first');
     });
     // Registered second, runs first (LIFO).
+    // `widgetOf(context)` also reads the latest widget instance inside any
+    // closure in `setup()` (timers, streams, `onDispose`, etc.).
     yield onDispose(() {
       timer.cancel();
-      (context.widget as _LiveTickerCard).onDisposed('timer_canceled');
+      widgetOf(context).onDisposed('timer_canceled');
     });
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return Text(
         'Elapsed: ${seconds}s',
         style: const TextStyle(

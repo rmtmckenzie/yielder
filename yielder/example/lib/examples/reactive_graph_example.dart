@@ -147,7 +147,7 @@ class _CatalogSection extends YieldWidget<_CatalogSection> {
     yield listen(catalog.selectedId);
     yield listen(previewNames);
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -213,7 +213,7 @@ class _DiamondSection extends YieldWidget<_DiamondSection> {
     yield listen(pricing.total);
     yield listen(pricing.shippingLabel);
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

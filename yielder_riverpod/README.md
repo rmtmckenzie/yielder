@@ -27,8 +27,8 @@ class ProductCard extends YieldConsumerWidget<ProductCard>
       controller.forward(from: 0);
     });
 
-    yield* buildConsumer((context, ref, props) {
-      final product = ref.watch(productProvider(props.id));
+    yield* buildConsumer((context, ref, widget) {
+      final product = ref.watch(productProvider(widget.id));
       return Text('${product.name} (${(controller.value * 100).round()}%)');
     });
   }

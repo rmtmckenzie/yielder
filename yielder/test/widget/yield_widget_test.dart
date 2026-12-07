@@ -684,5 +684,80 @@ void main() {
 
       slot.dispose();
     });
+
+    testWidgets('widgetOf, onDisposeWidget, and YieldWidget.effect always read latest widget after updates', (tester) async {
+      final counter = YieldValue<int>(0);
+      final events = <String>[];
+
+      await tester.pumpWidget(
+        _wrap(
+          _WidgetAwareCallbacks(
+            counter: counter,
+            label: 'v1',
+            onEvent: events.add,
+          ),
+        ),
+      );
+
+      counter.value = 1;
+      expect(events, ['effect:v1:1', 'widgetOf:v1:1']);
+
+      // Update parent widget with new label & callback without remounting.
+      final updatedEvents = <String>[];
+      await tester.pumpWidget(
+        _wrap(
+          _WidgetAwareCallbacks(
+            counter: counter,
+            label: 'v2',
+            onEvent: updatedEvents.add,
+          ),
+        ),
+      );
+
+      counter.value = 2;
+      expect(events, ['effect:v1:1', 'widgetOf:v1:1']);
+      expect(updatedEvents, ['effect:v2:2', 'widgetOf:v2:2']);
+
+      // Unmount triggers onDisposeWidget with latest v2 widget.
+      await tester.pumpWidget(_wrap(const SizedBox.shrink()));
+      expect(
+        updatedEvents,
+        ['effect:v2:2', 'widgetOf:v2:2', 'dispose:v2'],
+      );
+
+      counter.dispose();
+    });
   });
+}
+
+class _WidgetAwareCallbacks extends YieldWidget<_WidgetAwareCallbacks> {
+  const _WidgetAwareCallbacks({
+    required this.counter,
+    required this.label,
+    required this.onEvent,
+  });
+
+  final YieldValue<int> counter;
+  final String label;
+  final ValueChanged<String> onEvent;
+
+  @override
+  Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
+    yield effect(
+      counter,
+      (widget) {
+        widget.onEvent('effect:${widget.label}:${counter.value}');
+        widgetOf(context).onEvent(
+          'widgetOf:${widgetOf(context).label}:${counter.value}',
+        );
+      },
+      select: () => counter.value,
+    );
+
+    yield onDisposeWidget((widget) {
+      widget.onEvent('dispose:${widget.label}');
+    });
+
+    yield* build((context, widget) => Text(widget.label));
+  }
 }

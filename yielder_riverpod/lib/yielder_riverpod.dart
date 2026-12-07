@@ -31,8 +31,8 @@ import 'package:yielder/yielder.dart';
 ///       controller.forward(from: 0);
 ///     });
 ///
-///     yield* buildConsumer((context, ref, props) {
-///       final product = ref.watch(productProvider(props.id));
+///     yield* buildConsumer((context, ref, widget) {
+///       final product = ref.watch(productProvider(widget.id));
 ///       return Text(product);
 ///     });
 ///   }
@@ -43,17 +43,17 @@ abstract class YieldConsumerWidget<W extends YieldConsumerWidget<W>>
     extends YieldWidget<W> {
   const YieldConsumerWidget({super.key});
 
-  /// Registers a Riverpod-aware render closure receiving `(context, ref, props)`.
+  /// Registers a Riverpod-aware render closure receiving `(context, ref, widget)`.
   ///
   /// Wraps [builder] in a [Consumer] so `ref.watch(...)` rebuilds only the
   /// consumer subtree without re-running [setup].
   @protected
   Iterable<YieldItem> buildConsumer(
-    Widget Function(BuildContext context, WidgetRef ref, W props) builder,
+    Widget Function(BuildContext context, WidgetRef ref, W widget) builder,
   ) {
     return build(
-      (context, props) => Consumer(
-        builder: (context, ref, _) => builder(context, ref, props),
+      (context, widget) => Consumer(
+        builder: (context, ref, _) => builder(context, ref, widget),
       ),
     );
   }

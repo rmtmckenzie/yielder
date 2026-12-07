@@ -12,7 +12,7 @@ import '../yielder_utils.dart';
 /// instance fields inside `YieldBuilder(setup: ...)`.
 ///
 /// Because `YieldBuilder.setup` runs once on mount and `render(...)` receives
-/// no `props`, any outer value captured from a parent `Widget.build()` method
+/// no `widget` parameter, any outer value captured from a parent `Widget.build()` method
 /// will remain frozen on subsequent parent rebuilds.
 class AvoidOuterCaptureInYieldBuilderRule extends AnalysisRule {
   static const LintCode code = LintCode(
@@ -20,8 +20,8 @@ class AvoidOuterCaptureInYieldBuilderRule extends AnalysisRule {
     "Avoid capturing outer '{0}' inside YieldBuilder.setup(); it will remain "
         'frozen across parent rebuilds.',
     correctionMessage:
-        'Extract a YieldWidget subclass and read updated values from `props` '
-        'inside yield* build((context, props) => ...).',
+        'Extract a YieldWidget subclass and read updated values from `widget` '
+        'inside yield* build((context, widget) => ...).',
   );
 
   AvoidOuterCaptureInYieldBuilderRule()

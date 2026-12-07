@@ -73,7 +73,7 @@ class ScopeAndStateExample extends YieldWidget<ScopeAndStateExample> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var currency = 'USD';
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return YieldScope(
         providers: [
           // Specify `<PricingPolicy>` explicitly so descendants look this up
@@ -161,7 +161,7 @@ class _InlineScopedCheckout extends YieldWidget<_InlineScopedCheckout> {
     // policy object is not owned/disposed by this widget.
     yield provideValue<PricingPolicy>(const VipPricing());
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -183,7 +183,7 @@ class _CartControls extends YieldWidget<_CartControls> {
     // Fine-grained selection: only rebuild when `cart.items` changes.
     yield listen(cart, select: () => cart.items);
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return Row(
         children: [
           Text(

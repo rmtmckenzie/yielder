@@ -27,17 +27,17 @@ class _ConsumerCard extends YieldConsumerWidget<_ConsumerCard> {
     var localTaps = 0;
     var lastTransition = 'init';
 
-    yield onUpdate((oldProps, newProps) {
-      if (oldProps.label != newProps.label) {
-        lastTransition = '${oldProps.label}->${newProps.label}';
+    yield onUpdate((oldWidget, newWidget) {
+      if (oldWidget.label != newWidget.label) {
+        lastTransition = '${oldWidget.label}->${newWidget.label}';
       }
     });
 
-    yield* buildConsumer((context, ref, props) {
+    yield* buildConsumer((context, ref, widget) {
       final globalCount = ref.watch(_counterProvider);
       return Column(
         children: [
-          Text('${props.label}|global:$globalCount|local:$localTaps|$lastTransition'),
+          Text('${widget.label}|global:$globalCount|local:$localTaps|$lastTransition'),
           GestureDetector(
             onTap: () => setState(() => localTaps++),
             child: const Text('local+1'),
@@ -71,7 +71,7 @@ class _AnimatedRiverpodCard extends YieldConsumerWidget<_AnimatedRiverpodCard>
       controller.forward(from: 0);
     });
 
-    yield* buildConsumer((context, ref, props) {
+    yield* buildConsumer((context, ref, widget) {
       final count = ref.watch(_counterProvider);
       return Text('count:$count|anim:${controller.value.toStringAsFixed(1)}');
     });

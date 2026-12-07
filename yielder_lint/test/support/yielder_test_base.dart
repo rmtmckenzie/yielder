@@ -166,7 +166,7 @@ sealed class YieldItem {
 
 YieldItem onDispose(VoidCallback callback) => throw UnimplementedError();
 YieldItem listen<R>(Listenable listenable, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
-YieldItem effect<R>(Listenable listenable, VoidCallback callback, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
+YieldItem sideEffect<R>(Listenable listenable, VoidCallback callback, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
 YieldItem provide<T extends Object>(T value) => throw UnimplementedError();
 YieldItem provideValue<T extends Object>(T value) => throw UnimplementedError();
 Iterable<YieldItem> render(Widget Function(BuildContext context) builder) sync* {}
@@ -174,8 +174,11 @@ Iterable<YieldItem> render(Widget Function(BuildContext context) builder) sync* 
 abstract class YieldWidget<W extends YieldWidget<W>> extends Widget {
   const YieldWidget({super.key});
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState);
-  Iterable<YieldItem> build(Widget Function(BuildContext context, W props) builder) sync* {}
-  YieldItem onUpdate(void Function(W oldProps, W newProps) callback) => throw UnimplementedError();
+  Iterable<YieldItem> build(Widget Function(BuildContext context, W widget) builder) sync* {}
+  YieldItem onUpdate(void Function(W oldWidget, W newWidget) callback) => throw UnimplementedError();
+  W widgetOf(BuildContext context) => throw UnimplementedError();
+  YieldItem onDisposeWidget(void Function(W widget) callback) => throw UnimplementedError();
+  YieldItem effect<R>(Listenable listenable, void Function(W widget) callback, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
 }
 
 class YieldBuilder extends YieldWidget<YieldBuilder> {
@@ -206,6 +209,7 @@ abstract interface class YieldReader {
 
 abstract class YieldState extends ChangeNotifier {
   Iterable<YieldItem> setup(YieldReader scope) sync* {}
+  YieldItem effect<R>(Listenable listenable, VoidCallback callback, {R Function()? select, bool Function(R, R)? equals}) => throw UnimplementedError();
   void setState([VoidCallback? fn]) {}
 }
 

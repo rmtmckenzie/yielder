@@ -32,10 +32,10 @@ class CounterCard extends YieldWidget<CounterCard> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var count = 0;
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return GestureDetector(
         onTap: () => setState(() => count++),
-        child: Text('${props.label}: $count'),
+        child: Text('${widget.label}: $count'),
       );
     });
   }
@@ -76,13 +76,15 @@ class CartView extends StatelessWidget {
 | Directive | Usage | Behavior |
 | --- | --- | --- |
 | `onDispose(cb)` | `yield onDispose(...)` | Runs `cb` in reverse (LIFO) order on unmount or partial-setup failure. |
+| `onDisposeWidget(cb)` | `yield onDisposeWidget((w) => ...)` | Instance method on `YieldWidget<W>`: runs `cb` in LIFO order on unmount with the latest typed `W` widget instance. |
 | `listen(listenable, {select, equals})` | `yield listen(...)` | Rebuilds the owning widget when `listenable` notifies (or when the `select`ed value changes); removes listener on unmount. |
-| `effect(listenable, fn, {select, equals})` | `yield effect(a, fn)` | Runs `fn` when `listenable` notifies (or when the `select`ed value changes) without rebuilding the host; removes listener on unmount. |
-| `onUpdate(cb)` | `yield onUpdate(...)` | Instance method on `YieldWidget<W>`: invoked with typed `(oldProps, newProps)` on parent updates. |
+| `effect(listenable, fn, {select, equals})` | `yield effect(a, fn)` | Runs `fn` when `listenable` notifies (or when the `select`ed value changes) without rebuilding the host; on `YieldWidget<W>`, passes the latest `(widget) => ...`. |
+| `onUpdate(cb)` | `yield onUpdate(...)` | Instance method on `YieldWidget<W>`: invoked with typed `(oldWidget, newWidget)` on parent updates. |
+| `widgetOf(context)` | `widgetOf(context)` | Instance method on `YieldWidget<W>`: reads the latest typed `W` widget inside timers, streams, `onDispose`, or async callbacks in `setup()`. |
 | `provide<T>(value)` | `yield provide(s)` | Exposes `value` under type `T`; if it is a `YieldState`, also runs `setup(scope)` and schedules `dispose()` on unmount. |
 | `provideValue<T>(value)` | `yield provideValue<T>(v)` | Exposes `value` under type `T` without setup or disposal. |
-| `build(builder)` | `yield* build(...)` | Instance method on `YieldWidget<W>`: registers the render closure with typed `(context, props)`. |
-| `render(builder)` | `yield* render(...)` | Top-level directive for `YieldBuilder` (or prop-less widgets): registers `(context) => Widget`. |
+| `build(builder)` | `yield* build(...)` | Instance method on `YieldWidget<W>`: registers the render closure with typed `(context, widget)`. |
+| `render(builder)` | `yield* render(...)` | Top-level directive for `YieldBuilder` (or field-less widgets): registers `(context) => Widget`. |
 
 ### Async, Animations & Tagged Providers
 

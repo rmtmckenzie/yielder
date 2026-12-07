@@ -73,7 +73,7 @@ class _CounterCard extends YieldWidget<_CounterCard> {
     // Runs once on mount; `count` stays alive in lexical scope across rebuilds.
     var count = 0;
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -85,7 +85,7 @@ class _CounterCard extends YieldWidget<_CounterCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${props.label}: $count',
+              '${widget.label}: $count',
               style: const TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,

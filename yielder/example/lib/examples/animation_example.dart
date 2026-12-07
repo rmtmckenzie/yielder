@@ -14,7 +14,7 @@ class AnimationExample extends YieldWidget<AnimationExample> {
   Iterable<YieldItem> setup(BuildContext context, YieldSetState setState) sync* {
     var tickersEnabled = true;
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -97,7 +97,7 @@ class _AnimatedProgressBar extends YieldWidget<_AnimatedProgressBar>
     yield onDispose(controller.dispose);
     yield listen(controller);
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       final percent = (controller.value * 100).round();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,

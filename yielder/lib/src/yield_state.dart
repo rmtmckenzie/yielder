@@ -25,6 +25,19 @@ abstract class YieldState extends ChangeNotifier with _ReactiveNode {
   /// [Provide.create], or [YieldContainer.provide].
   Iterable<YieldItem> setup(YieldReader scope) sync* {}
 
+  /// Attaches [callback] to [listenable] without rebuilding the hosting scope,
+  /// automatically removing the listener on unmount/dispose.
+  ///
+  /// When [select] is provided, [callback] only runs when the selected value
+  /// changes (compared via [equals], or `==` if omitted).
+  @protected
+  YieldItem effect<R>(
+    Listenable listenable,
+    VoidCallback callback, {
+    R Function()? select,
+    bool Function(R previous, R next)? equals,
+  }) => _EffectItem<R>(listenable, callback, select: select, equals: equals);
+
   /// Runs [fn] (if provided) and notifies listeners, unless [disposed] is true.
   @protected
   void setState([VoidCallback? fn]) {
@@ -167,6 +180,8 @@ class YieldContainer implements YieldReader {
         throw StateError(
           'Cannot yield listen() inside YieldContainer; use effect() in YieldState.setup().',
         );
+      case _WidgetDisposeItem():
+      case _WidgetEffectItem():
       case _UpdateItem():
       case _BuildItem():
         throw StateError(

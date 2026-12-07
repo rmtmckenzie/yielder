@@ -38,7 +38,7 @@ class AsyncSlotExample extends YieldWidget<AsyncSlotExample> {
       load(label: 'Initial fetch', delay: const Duration(milliseconds: 250)),
     );
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return DemoCard(
         title: 'AsyncSlot<T> & Sealed AsyncState<T>',
         subtitle:
@@ -92,7 +92,7 @@ class _AsyncStatusBanner extends YieldWidget<_AsyncStatusBanner> {
     final slot = context.read<AsyncSlot<String>>();
     yield listen(slot);
 
-    yield* build((context, props) {
+    yield* build((context, widget) {
       return switch (slot.state) {
         AsyncLoading(:final previous) when previous != null => Text(
             'Status: Refreshing... (previous: $previous)',

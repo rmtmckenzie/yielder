@@ -16,8 +16,8 @@ void main() {
     await tester.pump();
     expect(find.text('Inline taps: 1'), findsOneWidget);
 
-    // 2. Props & Lifecycle
-    await tester.tap(find.text('Props & Lifecycle'));
+    // 2. Widget & Lifecycle
+    await tester.tap(find.text('Widget & Lifecycle'));
     await tester.pump();
     expect(find.text('Hello, Alice!'), findsOneWidget);
 
@@ -26,6 +26,15 @@ void main() {
     expect(find.text('Hello, Bob!'), findsOneWidget);
     expect(find.text('Last onUpdate: Alice -> Bob'), findsOneWidget);
 
+    // YieldWidget.effect((widget) => ...) reacts when count > limit (3).
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.text('Count +1'));
+      await tester.pump();
+    }
+    expect(find.text('Alert: Exceeded limit 3 (count: 4)'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Unmount Timer'));
+    await tester.pump();
     await tester.tap(find.text('Unmount Timer'));
     await tester.pump();
     await tester.pump();

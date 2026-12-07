@@ -9,26 +9,26 @@ import 'package:analyzer/error/error.dart';
 import '../yielder_utils.dart';
 
 /// Reports accessing `this` (explicitly or implicitly) for widget properties
-/// inside `yield* build((context, props) => ...)` instead of reading from
-/// `props`.
+/// inside `yield* build((context, widget) => ...)` or nested closures in
+/// `YieldWidget.setup()` instead of reading from `widget` or `widgetOf(context)`.
 ///
 /// Because `setup()` runs only once on mount, `this` remains bound to the
-/// initial widget instance; reading `props.*` ensures rebuilds always see the
-/// latest widget properties after parent updates.
-class PreferPropsInBuildRule extends AnalysisRule {
+/// initial widget instance; reading from `widget` / `widgetOf(context)` ensures
+/// rebuilds and callbacks always see the latest widget after parent updates.
+class PreferWidgetParamRule extends AnalysisRule {
   static const LintCode code = LintCode(
-    'yielder_prefer_props_in_build',
-    "Avoid accessing '{0}' via 'this' inside build(); it captures the initial "
-        'widget instance.',
+    'yielder_prefer_widget_param',
+    "Avoid accessing '{0}' via 'this' inside build() or setup() closures; "
+        'it captures the initial widget instance.',
     correctionMessage: "Use '{1}.{0}' instead so parent updates are reflected.",
   );
 
-  PreferPropsInBuildRule()
+  PreferWidgetParamRule()
       : super(
-          name: 'yielder_prefer_props_in_build',
+          name: 'yielder_prefer_widget_param',
           description:
-              "Prefer reading widget properties from 'props' instead of 'this' "
-              'inside YieldWidget.build().',
+              "Prefer reading widget properties from 'widget' or "
+              "'widgetOf(context)' instead of 'this' inside YieldWidget.",
         );
 
   @override
@@ -46,7 +46,7 @@ class PreferPropsInBuildRule extends AnalysisRule {
 class _Visitor extends SimpleAstVisitor<void> {
   _Visitor(this.rule);
 
-  final PreferPropsInBuildRule rule;
+  final PreferWidgetParamRule rule;
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
@@ -58,19 +58,28 @@ class _Visitor extends SimpleAstVisitor<void> {
     final body = node.body;
     if (body is! BlockFunctionBody) return;
 
-    body.block.accept(_BuildClosureFinder(rule, classElement));
+    final setupParams = node.parameters?.parameters;
+    final contextName = (setupParams != null && setupParams.isNotEmpty)
+        ? (setupParams.first.name?.lexeme ?? 'context')
+        : 'context';
+
+    body.block.accept(_BuildClosureFinder(rule, classElement, contextName));
   }
 }
 
 class _BuildClosureFinder extends RecursiveAstVisitor<void> {
-  _BuildClosureFinder(this.rule, this.widgetClass);
+  _BuildClosureFinder(this.rule, this.widgetClass, this.contextName);
 
-  final PreferPropsInBuildRule rule;
+  final PreferWidgetParamRule rule;
   final ClassElement widgetClass;
+  final String contextName;
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
-    // Do not descend into unrelated closures outside yield* build(...).
+    final replacementTarget = _replacementTargetForClosure(node);
+    node.body.accept(
+      _StaleThisAccessVisitor(rule, widgetClass, replacementTarget),
+    );
   }
 
   @override
@@ -81,9 +90,9 @@ class _BuildClosureFinder extends RecursiveAstVisitor<void> {
           expr.argumentList.arguments.isNotEmpty) {
         final argExpr = expr.argumentList.arguments.first.argumentExpression;
         if (argExpr is FunctionExpression) {
-          final propsName = _propsParameterName(argExpr) ?? 'props';
+          final widgetName = _paramNameAt(argExpr, 1) ?? 'widget';
           argExpr.body.accept(
-            _StaleThisAccessVisitor(rule, widgetClass, propsName),
+            _StaleThisAccessVisitor(rule, widgetClass, widgetName),
           );
         }
       }
@@ -92,26 +101,51 @@ class _BuildClosureFinder extends RecursiveAstVisitor<void> {
     super.visitYieldStatement(node);
   }
 
-  String? _propsParameterName(FunctionExpression fn) {
+  String _replacementTargetForClosure(FunctionExpression fn) {
+    final parent = fn.parent;
+    if (parent is ArgumentList) {
+      final invocation = parent.parent;
+      if (invocation is MethodInvocation) {
+        final element = invocation.methodName.element;
+        if (isYielderDirective(element, 'onDisposeWidget')) {
+          return _paramNameAt(fn, 0) ?? 'widget';
+        }
+        if (isYielderDirective(element, 'effect') &&
+            parent.arguments.length >= 2 &&
+            parent.arguments[1].argumentExpression == fn) {
+          return _paramNameAt(fn, 0) ?? 'widget';
+        }
+        if (isYielderDirective(element, 'onUpdate')) {
+          return _paramNameAt(fn, 1) ?? 'newWidget';
+        }
+      }
+    }
+    return 'widgetOf($contextName)';
+  }
+
+  String? _paramNameAt(FunctionExpression fn, int index) {
     final params = fn.parameters?.parameters;
-    if (params == null || params.length < 2) return null;
-    final name = params[1].name?.lexeme;
+    if (params == null || params.length <= index) return null;
+    final name = params[index].name?.lexeme;
     if (name == null || name == '_') return null;
     return name;
   }
 }
 
 class _StaleThisAccessVisitor extends RecursiveAstVisitor<void> {
-  _StaleThisAccessVisitor(this.rule, this.widgetClass, this.propsName);
+  _StaleThisAccessVisitor(this.rule, this.widgetClass, this.targetName);
 
-  final PreferPropsInBuildRule rule;
+  final PreferWidgetParamRule rule;
   final ClassElement widgetClass;
-  final String propsName;
+  final String targetName;
 
   static const _ignoredMethods = <String>{
     'setup',
     'build',
     'onUpdate',
+    'onDisposeWidget',
+    'effect',
+    'widgetOf',
     'createElement',
     'vsyncOf',
     'key',
@@ -151,7 +185,7 @@ class _StaleThisAccessVisitor extends RecursiveAstVisitor<void> {
       if (_isStaleWidgetMember(element)) {
         rule.reportAtNode(
           node,
-          arguments: [node.propertyName.name, propsName],
+          arguments: [node.propertyName.name, targetName],
         );
         return;
       }
@@ -167,9 +201,8 @@ class _StaleThisAccessVisitor extends RecursiveAstVisitor<void> {
       if (_isStaleWidgetMember(element)) {
         rule.reportAtNode(
           node,
-          arguments: [node.methodName.name, propsName],
+          arguments: [node.methodName.name, targetName],
         );
-        // Still inspect arguments for nested stale accesses.
         node.argumentList.accept(this);
         return;
       }
@@ -178,7 +211,7 @@ class _StaleThisAccessVisitor extends RecursiveAstVisitor<void> {
       if (_isStaleWidgetMember(element)) {
         rule.reportAtNode(
           node.methodName,
-          arguments: [node.methodName.name, propsName],
+          arguments: [node.methodName.name, targetName],
         );
         node.argumentList.accept(this);
         return;
@@ -192,7 +225,6 @@ class _StaleThisAccessVisitor extends RecursiveAstVisitor<void> {
     if (node.inDeclarationContext()) return;
     final parent = node.parent;
 
-    // Skip member names on explicit targets (handled above or not on `this`).
     if (parent is PrefixedIdentifier && parent.identifier == node) return;
     if (parent is PropertyAccess && parent.propertyName == node) return;
     if (parent is MethodInvocation && parent.methodName == node) return;
@@ -201,7 +233,7 @@ class _StaleThisAccessVisitor extends RecursiveAstVisitor<void> {
     if (_isStaleWidgetMember(element)) {
       rule.reportAtNode(
         node,
-        arguments: [node.name, propsName],
+        arguments: [node.name, targetName],
       );
     }
   }

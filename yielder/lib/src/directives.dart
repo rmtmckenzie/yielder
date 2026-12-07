@@ -15,6 +15,11 @@ final class _DisposeItem extends YieldItem {
   final VoidCallback callback;
 }
 
+final class _WidgetDisposeItem extends YieldItem {
+  const _WidgetDisposeItem(this.callback);
+  final void Function(Object widget) callback;
+}
+
 final class _ListenItem<R> extends YieldItem {
   const _ListenItem(this.listenable, {this.select, this.equals});
   final Listenable listenable;
@@ -65,9 +70,37 @@ final class _EffectItem<R> extends YieldItem {
   }
 }
 
+final class _WidgetEffectItem<R> extends YieldItem {
+  const _WidgetEffectItem(
+    this.listenable,
+    this.callback, {
+    this.select,
+    this.equals,
+  });
+  final Listenable listenable;
+  final void Function(Object widget) callback;
+  final R Function()? select;
+  final bool Function(R previous, R next)? equals;
+
+  VoidCallback _createListener(Object Function() getWidget) {
+    final selector = select;
+    if (selector == null) return () => callback(getWidget());
+    final eq = equals;
+    var previous = selector();
+    return () {
+      final next = selector();
+      final same = eq != null ? eq(previous, next) : previous == next;
+      if (!same) {
+        previous = next;
+        callback(getWidget());
+      }
+    };
+  }
+}
+
 final class _UpdateItem extends YieldItem {
   const _UpdateItem(this.callback);
-  final void Function(Object oldProps, Object newProps) callback;
+  final void Function(Object oldWidget, Object newWidget) callback;
 }
 
 final class _ProvideItem extends YieldItem {
@@ -85,7 +118,7 @@ final class _ProvideItem extends YieldItem {
 
 final class _BuildItem extends YieldItem {
   const _BuildItem(this.builder);
-  final Widget Function(BuildContext context, Object props) builder;
+  final Widget Function(BuildContext context, Object widget) builder;
 }
 
 /// Registers [callback] to be invoked in reverse (LIFO) order when the owning
@@ -104,13 +137,13 @@ YieldItem listen<R>(
   bool Function(R previous, R next)? equals,
 }) => _ListenItem<R>(listenable, select: select, equals: equals);
 
-/// Attaches [callback] to [listenable] and automatically removes it on unmount.
+/// Top-level side-effect directive for [YieldBuilder] (where [YieldWidget.effect]
+/// is not in scope). Attaches [callback] to [listenable] without rebuilding and
+/// automatically removes it on unmount.
 ///
-/// Useful inside [YieldState.setup] to react to another [YieldState] without
-/// rebuilding the hosting widget. When [select] is provided, [callback] only
-/// runs when the selected value changes (compared via [equals], or `==` if
-/// omitted).
-YieldItem effect<R>(
+/// Inside [YieldWidget] subclasses, use `yield effect(listenable, (widget) => ...)`.
+/// Inside [YieldState] subclasses, use `yield effect(listenable, () => ...)`.
+YieldItem sideEffect<R>(
   Listenable listenable,
   VoidCallback callback, {
   R Function()? select,
@@ -118,10 +151,10 @@ YieldItem effect<R>(
 }) => _EffectItem<R>(listenable, callback, select: select, equals: equals);
 
 YieldItem _onUpdateDirective<W>(
-  void Function(W oldProps, W newProps) callback,
+  void Function(W oldWidget, W newWidget) callback,
 ) {
-  return _UpdateItem((Object oldProps, Object newProps) {
-    callback(oldProps as W, newProps as W);
+  return _UpdateItem((Object oldWidget, Object newWidget) {
+    callback(oldWidget as W, newWidget as W);
   });
 }
 
@@ -145,8 +178,8 @@ YieldItem provideValue<T extends Object>(T value, {Object? tag}) {
   return _ProvideItem(key, value, tag: tag);
 }
 
-/// Registers a repeating render closure that does not depend on widget props
-/// (for example inside [YieldBuilder] or prop-less [YieldWidget]s).
+/// Registers a repeating render closure that does not depend on widget fields
+/// (for example inside [YieldBuilder] or field-less [YieldWidget]s).
 Iterable<YieldItem> render(
   Widget Function(BuildContext context) builder,
 ) sync* {
@@ -154,9 +187,9 @@ Iterable<YieldItem> render(
 }
 
 Iterable<YieldItem> _buildDirective<W>(
-  Widget Function(BuildContext context, W props) builder,
+  Widget Function(BuildContext context, W widget) builder,
 ) sync* {
   yield _BuildItem(
-    (BuildContext context, Object props) => builder(context, props as W),
+    (BuildContext context, Object widget) => builder(context, widget as W),
   );
 }

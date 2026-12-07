@@ -3,8 +3,9 @@
 An interactive gallery demonstrating every usage pattern in `yielder`:
 
 - **Counter & Builder** (`lib/examples/counter_example.dart`) — `YieldWidget` local state, `const` instance isolation, and inline `YieldBuilder`.
-- **Props & Lifecycle** (`lib/examples/props_and_lifecycle_example.dart`) — parent `props` + `onUpdate`, LIFO `onDispose` cleanup, and `MediaQuery.sizeOf(context)` inside `build`.
-- **Scope & State** (`lib/examples/scope_and_state_example.dart`) — `YieldScope`, `Provide` / `Provide.value`, interface binding & nested scope shadowing, `context.read<T>()` / `context.maybeRead<T>()`, selective `watch`, and cross-state `listen`.
+- **Widget & Lifecycle** (`lib/examples/widget_and_lifecycle_example.dart`) — parent `widget` updates + `onUpdate`, `YieldWidget.effect((widget) => ...)`, LIFO `onDisposeWidget` & `widgetOf(context)` cleanup, and `MediaQuery.sizeOf(context)` inside `build`.
+- **Scope & State** (`lib/examples/scope_and_state_example.dart`) — `YieldScope`, `Provide.create` / `Provide.value`, interface binding & nested scope shadowing, `context.watch<T>()` in `const` `StatelessWidget`s, `listen(..., select: ...)`, and cross-state `effect`.
+- **Reactive Graph** (`lib/examples/reactive_graph_example.dart`) — `YieldValue<T>`, Record `.computed(...)`, `batch(...)`, glitch-free diamond dependencies, and early-bailout memoization.
 - **AsyncSlot** (`lib/examples/async_slot_example.dart`) — `AsyncSlot<T>` with exhaustive `switch` over sealed `AsyncState<T>` and stale-response race protection.
 - **Animation** (`lib/examples/animation_example.dart`) — `YieldTickerMixin`, `vsyncOf(context)`, `AnimationController`, `onDispose`, and `TickerMode` muting.
 
