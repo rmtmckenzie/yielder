@@ -1,6 +1,10 @@
 import 'package:analysis_server_plugin/plugin.dart';
 import 'package:analysis_server_plugin/registry.dart';
 
+import 'src/assists/convert_field_to_owned_yield_value_assist.dart';
+import 'src/assists/convert_local_to_yield_value_assist.dart';
+import 'src/assists/convert_stateless_to_yield_widget_assist.dart';
+import 'src/assists/wrap_field_in_own_assist.dart';
 import 'src/fixes/add_listen_fix.dart';
 import 'src/fixes/add_on_dispose_fix.dart';
 import 'src/fixes/add_ticker_mixin_fix.dart';
@@ -51,5 +55,10 @@ class YielderLintPlugin extends Plugin {
       UnlistenedInBuildRule.code,
       AddListenFix.new,
     );
+
+    registry.registerAssist(ConvertStatelessToYieldWidgetAssist.new);
+    registry.registerAssist(ConvertLocalToYieldValueAssist.new);
+    registry.registerAssist(ConvertFieldToOwnedYieldValueAssist.new);
+    registry.registerAssist(WrapFieldInOwnAssist.new);
   }
 }

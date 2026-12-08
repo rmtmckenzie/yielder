@@ -177,6 +177,17 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
   Widget Function(BuildContext context, Object widget)? _builder;
   YieldObserver? _observer;
 
+  // Debug-only inspection metadata (unused and unallocated in release mode).
+  int _debugBuildCount = 0;
+  List<({Listenable listenable, bool hasSelect})>? _debugListens;
+  List<({Listenable listenable, bool hasSelect})>? _debugEffects;
+  Set<String>? _debugReads;
+  Set<String>? _debugWatches;
+
+  YieldObserver? get _effectiveObserver => kDebugMode
+      ? YieldContainer._resolveObserver(_DevToolsBridge.observer, _observer)
+      : _observer;
+
   void _setState([VoidCallback? fn]) {
     if (!_isMounted || !mounted) return;
     fn?.call();
@@ -259,6 +270,26 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     }
 
     _isSettingUp = false;
+
+    if (kDebugMode) {
+      _YieldElement<dynamic>? parentYieldElement;
+      visitAncestorElements((ancestor) {
+        if (ancestor is _YieldElement<dynamic>) {
+          parentYieldElement = ancestor;
+          return false;
+        }
+        return true;
+      });
+      _DevToolsBridge.registerScope(
+        owner: this,
+        parentOwner: parentYieldElement,
+        label: '${widget.runtimeType}',
+        kind: widget is YieldScope ? 'YieldScope' : 'YieldWidget',
+        provided: _provided,
+        valueNotifiers: _valueNotifiers,
+        element: this,
+      );
+    }
   }
 
   void _processItem(YieldItem item) {
@@ -270,14 +301,29 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
       case _WidgetDisposeItem(:final callback):
         _disposers.add(() => callback(widget));
       case _ListenItem():
+        if (kDebugMode) {
+          (_debugListens ??= <({Listenable listenable, bool hasSelect})>[]).add(
+            (listenable: item.listenable, hasSelect: item.select != null),
+          );
+        }
         final listener = item._createListener(_setState);
         item.listenable.addListener(listener);
         _unsubscribers.add(() => item.listenable.removeListener(listener));
       case _EffectItem():
+        if (kDebugMode) {
+          (_debugEffects ??= <({Listenable listenable, bool hasSelect})>[]).add(
+            (listenable: item.listenable, hasSelect: item.select != null),
+          );
+        }
         final listener = item._createListener();
         item.listenable.addListener(listener);
         _unsubscribers.add(() => item.listenable.removeListener(listener));
       case _WidgetEffectItem():
+        if (kDebugMode) {
+          (_debugEffects ??= <({Listenable listenable, bool hasSelect})>[]).add(
+            (listenable: item.listenable, hasSelect: item.select != null),
+          );
+        }
         final listener = item._createListener(() => widget);
         item.listenable.addListener(listener);
         _unsubscribers.add(() => item.listenable.removeListener(listener));
@@ -292,7 +338,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
           'of the same type in one scope.',
         );
         if (managed && value is YieldState) {
-          final obs = _observer;
+          final obs = _effectiveObserver;
           if (obs != null) {
             value._attachObserver(obs);
           }
@@ -323,7 +369,7 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
           'Duplicate provider for ${item.type}${item.tag == null ? '' : ' (tag: ${item.tag})'} '
           'in $widget.',
         );
-        final cell = item._createCell(this, observer: _observer);
+        final cell = item._createCell(this, observer: _effectiveObserver);
         _disposers.add(cell.dispose);
         _provided[key] = cell;
       case _BuildItem(:final builder):
@@ -336,6 +382,9 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
   }
 
   void _cleanupAfterError() {
+    if (kDebugMode) {
+      _DevToolsBridge.unregisterScope(this);
+    }
     for (final unsub in _unsubscribers.reversed) {
       try {
         unsub();
@@ -429,6 +478,9 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
     if (!_isInitialized) {
       _runSetup();
     }
+    if (kDebugMode) {
+      _debugBuildCount++;
+    }
     final child = _builder!(this, widget as W);
     if (_provided.isNotEmpty || widget is YieldScope) {
       final parentElement =
@@ -482,6 +534,23 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
       if (_unsubscribers.isNotEmpty) {
         properties.add(IntProperty('subscriptions', _unsubscribers.length));
       }
+      if (_debugBuildCount > 0) {
+        properties.add(IntProperty('buildCount', _debugBuildCount));
+      }
+      if (_debugListens != null && _debugListens!.isNotEmpty) {
+        properties.add(
+          IterableProperty<String>(
+            'listens',
+            _debugListens!.map((e) => _describeListenableTarget(e.listenable)),
+          ),
+        );
+      }
+      if (_debugReads != null && _debugReads!.isNotEmpty) {
+        properties.add(IterableProperty<String>('reads', _debugReads!));
+      }
+      if (_debugWatches != null && _debugWatches!.isNotEmpty) {
+        properties.add(IterableProperty<String>('watches', _debugWatches!));
+      }
       if (_disposers.isNotEmpty) {
         properties.add(IntProperty('disposers', _disposers.length));
       }
@@ -496,6 +565,9 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
   @override
   void unmount() {
     _isMounted = false;
+    if (kDebugMode) {
+      _DevToolsBridge.unregisterScope(this);
+    }
     try {
       _runDisposers();
       debugCheckBeforeSuperUnmount();
@@ -509,6 +581,10 @@ class _YieldElement<W extends YieldWidget<W>> extends ComponentElement
       _versions.clear();
       _versionsSnapshot = const <(Type, Object?), int>{};
       _selfWatchedKeys.clear();
+      _debugListens = null;
+      _debugEffects = null;
+      _debugReads = null;
+      _debugWatches = null;
       _builder = null;
       _observer = null;
       super.unmount();

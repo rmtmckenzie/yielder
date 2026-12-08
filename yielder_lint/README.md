@@ -25,6 +25,17 @@ plugins:
 | `yielder_avoid_outer_capture_in_yield_builder` | — | Flags capturing non-const outer variables or widget fields inside `YieldBuilder.setup()`, which freeze across parent rebuilds. |
 | `yielder_unlistened_in_build` | Inserts `yield listen(<var>);` | Flags local `YieldValue`, `Computed`, or `AsyncSlot` variables read in `build()`/`render()` without `yield listen(...)`. |
 
+## Refactoring Assists
+
+`yielder_lint` also registers IDE refactoring assists (available via the quick-action lightbulb in VS Code / Android Studio even when there is no warning):
+
+| Assist | Where to Trigger | Transformation |
+| --- | --- | --- |
+| **Convert to YieldWidget** | Class header of a `StatelessWidget` | Converts `extends StatelessWidget` → `extends YieldWidget<W>`, wraps `build()` in `setup()` + `yield* build((context, widget) ...)`, and rewrites bare instance field references to `widget.<field>`. |
+| **Convert to YieldValue** | Local variable in `YieldWidget.setup()` / `YieldBuilder.setup()` | Upgrades `var x = init;` → `final x = YieldValue(init, debugLabel: 'x');` + `yield onDispose(x.dispose);` + `yield listen(x);`, rewriting references to `x.value`. |
+| **Convert field to owned YieldValue** | Plain field on a `YieldState` subclass | Upgrades `int x = 0;` → `late final x = own(YieldValue<int>(0, debugLabel: 'x'));`, rewriting in-class references to `x.value`. |
+| **Wrap field in own(...)** | `ChangeNotifier` field on a `YieldState` subclass | Rewrites `final c = TextEditingController();` → `late final c = own(TextEditingController());`. |
+
 ## Running Tests
 
 ```bash

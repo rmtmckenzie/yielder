@@ -97,6 +97,11 @@ class Form {
   static Object of(BuildContext context) => Object();
 }
 
+abstract class StatelessWidget extends Widget {
+  const StatelessWidget({super.key});
+  Widget build(BuildContext context);
+}
+
 abstract class StatefulWidget extends Widget {
   const StatefulWidget({super.key});
 }
@@ -122,6 +127,10 @@ abstract class InheritedWidget extends Widget {
 class SizedBox extends Widget {
   const SizedBox({super.key});
   const SizedBox.shrink({super.key});
+}
+
+class Text extends Widget {
+  const Text(String data, {super.key});
 }
 
 class Size {
@@ -315,6 +324,46 @@ extension YieldContextExt on BuildContext {
       diagnostic: diagnostic,
       selectionOffset: diagnostic.problemMessage.offset,
       selectionLength: diagnostic.problemMessage.length,
+    );
+
+    final producer = createProducer(context: context);
+    final builder = ChangeBuilder(session: unitResult.session);
+    await producer.compute(builder);
+
+    final edits = builder.sourceChange.edits;
+    if (edits.isEmpty) return code;
+    return SourceEdit.applySequence(code, edits.first.edits);
+  }
+
+  /// Runs an assist [createProducer] at the first occurrence of [marker] in
+  /// [code] (without requiring a diagnostic) and returns the edited source.
+  Future<String> applyAssistAt(
+    String code,
+    String marker,
+    ResolvedCorrectionProducer Function({
+      required CorrectionProducerContext context,
+    }) createProducer,
+  ) async {
+    final offset = code.indexOf(marker);
+    if (offset == -1) {
+      throw StateError('Marker "$marker" not found in test source.');
+    }
+    final testFile = newFile(testFilePath, code);
+    final analysisContext = contextFor2(testFile);
+    analysisContext.changeFile(testFile.path);
+    await analysisContext.applyPendingFileChanges();
+    final unitResult =
+        await analysisContext.currentSession.getResolvedUnit(testFile.path)
+            as ResolvedUnitResult;
+    final libraryResult = await unitResult.session.getResolvedLibraryByElement(
+      unitResult.libraryElement,
+    ) as ResolvedLibraryResult;
+
+    final context = CorrectionProducerContext.createResolved(
+      libraryResult: libraryResult,
+      unitResult: unitResult,
+      selectionOffset: offset,
+      selectionLength: 0,
     );
 
     final producer = createProducer(context: context);

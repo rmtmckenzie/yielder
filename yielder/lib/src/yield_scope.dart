@@ -858,6 +858,9 @@ extension YieldContextExt on BuildContext {
   T? maybeRead<T extends Object>({Object? tag}) {
     final key = (T, tag);
     final self = this;
+    if (kDebugMode && self is _YieldElement) {
+      (self._debugReads ??= <String>{}).add(_formatRegistryKey(key));
+    }
     if (self is _YieldElement) {
       final local = self._provided[key];
       if (local != null) {
@@ -893,6 +896,9 @@ extension YieldContextExt on BuildContext {
   T? maybeWatch<T extends Object>({Object? tag}) {
     final key = (T, tag);
     final self = this;
+    if (kDebugMode && self is _YieldElement) {
+      (self._debugWatches ??= <String>{}).add(_formatRegistryKey(key));
+    }
     if (self is _YieldElement) {
       final local = self._provided[key];
       if (local != null) {

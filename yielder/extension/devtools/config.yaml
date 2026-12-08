@@ -1,0 +1,5 @@
+name: yielder
+issueTracker: https://github.com/rmtmckenzie/yielder/issues
+version: 0.1.0
+materialIconCodePoint: '0xe0b1'
+requiresConnection: true

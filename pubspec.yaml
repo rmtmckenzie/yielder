@@ -9,3 +9,7 @@ workspace:
   - yielder/example
   - yielder_lint
   - yielder_riverpod
+# Note: `yielder_devtools_extension/` is intentionally excluded from the root
+# Dart Pub Workspace so its Flutter web / DevTools dependencies
+# (`devtools_extensions`, `devtools_app_shared`, `vm_service`) do not pollute
+# the core zero-dependency `yielder` workspace resolution.

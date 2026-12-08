@@ -28,6 +28,7 @@ abstract class YieldState extends ChangeNotifier
   YieldObserver? _observer;
   List<VoidCallback>? _ownedDisposers;
   List<Object>? _ownedObservables;
+  List<Object>? _debugOwned;
 
   /// Whether [dispose] has been called on this state object.
   bool get disposed => _disposed;
@@ -45,6 +46,9 @@ abstract class YieldState extends ChangeNotifier
   @protected
   T own<T extends ChangeNotifier>(T resource) {
     (_ownedDisposers ??= <VoidCallback>[]).add(resource.dispose);
+    if (kDebugMode) {
+      (_debugOwned ??= <Object>[]).add(resource);
+    }
     if (resource is YieldValue || resource is YieldState) {
       (_ownedObservables ??= <Object>[]).add(resource);
       final obs = _observer;
@@ -60,6 +64,9 @@ abstract class YieldState extends ChangeNotifier
   @protected
   T ownWith<T>(T resource, void Function(T resource) dispose) {
     (_ownedDisposers ??= <VoidCallback>[]).add(() => dispose(resource));
+    if (kDebugMode && resource != null) {
+      (_debugOwned ??= <Object>[]).add(resource);
+    }
     return resource;
   }
 
@@ -158,6 +165,7 @@ abstract class YieldState extends ChangeNotifier
       }
     }
     _ownedObservables = null;
+    _debugOwned = null;
     _onDispose();
     _observer = null;
     super.dispose();
@@ -214,11 +222,25 @@ class YieldContainer implements YieldReader, _ScopeLookup {
     YieldContainer? parent,
     YieldObserver? observer,
     bool inheritObserver = true,
+    this.debugLabel,
   })  : _parent = parent,
         _observer = _resolveObserver(
           inheritObserver ? parent?._observer : null,
           observer,
-        );
+        ) {
+    if (kDebugMode) {
+      _DevToolsBridge.registerScope(
+        owner: this,
+        parentOwner: _parent,
+        label: debugLabel ?? 'YieldContainer',
+        kind: 'YieldContainer',
+        provided: _provided,
+      );
+    }
+  }
+
+  /// Optional label shown in DevTools and debug diagnostics.
+  final String? debugLabel;
 
   final YieldContainer? _parent;
   final YieldObserver? _observer;
@@ -226,6 +248,10 @@ class YieldContainer implements YieldReader, _ScopeLookup {
   final List<VoidCallback> _unsubscribers = <VoidCallback>[];
   final List<VoidCallback> _disposers = <VoidCallback>[];
   bool _disposed = false;
+
+  YieldObserver? get _effectiveObserver => kDebugMode
+      ? _resolveObserver(_DevToolsBridge.observer, _observer)
+      : _observer;
 
   static YieldObserver? _resolveObserver(
     YieldObserver? parent,
@@ -341,7 +367,11 @@ class YieldContainer implements YieldReader, _ScopeLookup {
       'Duplicate provider for AsyncState<$T>${tag == null ? '' : ' (tag: $tag)'} '
       'in YieldContainer.',
     );
-    final cell = _ScopedAsyncComputed<T>(this, compute, observer: _observer);
+    final cell = _ScopedAsyncComputed<T>(
+      this,
+      compute,
+      observer: _effectiveObserver,
+    );
     _disposers.add(cell.dispose);
     _provided[key] = cell;
   }
@@ -406,6 +436,9 @@ class YieldContainer implements YieldReader, _ScopeLookup {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    if (kDebugMode) {
+      _DevToolsBridge.unregisterScope(this);
+    }
     for (final unsub in _unsubscribers.reversed) {
       unsub();
     }
@@ -433,7 +466,7 @@ class YieldContainer implements YieldReader, _ScopeLookup {
     if (managed && value is YieldState) {
       final unsubStart = _unsubscribers.length;
       final disposerStart = _disposers.length;
-      final obs = _observer;
+      final obs = _effectiveObserver;
       if (obs != null) {
         value._attachObserver(obs);
       }
@@ -484,7 +517,7 @@ class YieldContainer implements YieldReader, _ScopeLookup {
         _provided[key] = cell;
       case _ProvideAsyncComputedItem():
         final key = (item.type, item.tag);
-        final cell = item._createCell(this, observer: _observer);
+        final cell = item._createCell(this, observer: _effectiveObserver);
         _disposers.add(cell.dispose);
         _provided[key] = cell;
       case _ListenItem():

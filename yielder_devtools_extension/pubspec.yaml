@@ -1,0 +1,31 @@
+# Companion Flutter DevTools extension web app for `package:yielder`.
+#
+# Intentionally excluded from the root `pubspec.yaml` workspace so its
+# DevTools/web dependencies (`devtools_extensions`, `devtools_app_shared`,
+# `vm_service`) stay isolated from the zero-dependency core `yielder` workspace.
+#
+# To build & copy compiled web assets into `../yielder/extension/devtools/build`
+# and validate the package, run:
+#   dart run tool/build_and_validate.dart
+name: yielder_devtools_extension
+description: Flutter DevTools extension for inspecting yielder scopes, reactive graphs, and observer events.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  devtools_app_shared: ^0.4.0
+  devtools_extensions: ^0.4.0
+  flutter:
+    sdk: flutter
+  vm_service: ^15.0.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

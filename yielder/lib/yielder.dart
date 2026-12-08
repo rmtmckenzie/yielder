@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart'
     show
@@ -15,11 +17,13 @@ import 'package:flutter/foundation.dart'
         ValueListenable,
         debugPrint,
         kDebugMode,
-        nonVirtual;
+        nonVirtual,
+        visibleForTesting;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 part 'src/async_slot.dart';
+part 'src/devtools_bridge.dart';
 part 'src/directives.dart';
 part 'src/observer.dart';
 part 'src/reactive.dart';

@@ -1,0 +1,1 @@
+// this file is left here so that it isn't created automatically with flutter create when platforms are added.

@@ -29,4 +29,6 @@ pubspec.lock
 .flutter-plugins
 .flutter-plugins-dependencies
 build/
+!yielder/extension/devtools/build/
+!yielder/extension/devtools/build/**
 coverage/

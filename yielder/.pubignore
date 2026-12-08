@@ -1,0 +1,4 @@
+# Ensure compiled Flutter DevTools extension assets are always included in
+# pub.dev tarballs even though root `.gitignore` ignores `build/`.
+!extension/devtools/build/
+!extension/devtools/build/**
